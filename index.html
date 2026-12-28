@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#f3efff" />
+    <meta name="description" content="Word Busters: join touching letters on a hexagon board to spell as many words as you can in 3 minutes." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>Word Busters</title>
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <header id="hud">
+      <button id="pause-btn" type="button" class="chip" title="Pause" aria-label="Pause"><i></i><i></i></button>
+      <div id="clock" role="timer" aria-label="Time left">3:00</div>
+      <div id="best-chip" class="chip best" title="Best score"><span aria-hidden="true">★</span> <span id="best">0</span></div>
+    </header>
+    <p id="tally"><span id="score">0</span> pts · <span id="count">0 words</span></p>
+    <div id="word" role="status"></div>
+    <main id="stage"><canvas id="board" aria-label="Word Busters board"></canvas></main>
+    <ul id="found" class="chips" aria-label="Words found"></ul>
+
+    <div id="start" class="overlay">
+      <div class="card" role="dialog" aria-labelledby="start-title">
+        <h1 id="start-title" class="brand">Word Busters</h1>
+        <p>Score as many points as you can in <b>3 minutes</b>.</p>
+        <ul class="rules">
+          <li><b>Slide</b> through touching letters to spell a word, then let go.</li>
+          <li>Or <b>tap</b> the letters one by one, then tap the last one again.</li>
+          <li>Use each letter once per word. Longer words score much more.</li>
+        </ul>
+        <button id="start-btn" type="button" class="primary" disabled>Loading words…</button>
+        <div id="load-error" hidden>
+          <p>The word list couldn't be loaded. Check your connection.</p>
+          <button id="retry-btn" type="button" class="primary">Try again</button>
+        </div>
+        <p class="small"><a href="/dictionary-licence.txt" target="_blank" rel="noopener">Dictionary: SCOWL, © Kevin Atkinson</a></p>
+      </div>
+    </div>
+
+    <div id="paused" class="overlay" hidden>
+      <div class="card" role="dialog" aria-labelledby="paused-title">
+        <h1 id="paused-title">Paused</h1>
+        <p>The clock has stopped and the letters are hidden.</p>
+        <button id="resume-btn" type="button" class="primary">Carry on</button>
+      </div>
+    </div>
+
+    <div id="over" class="overlay" hidden>
+      <div class="card" role="dialog" aria-labelledby="over-title">
+        <h1 id="over-title">Time's up!</h1>
+        <p id="new-best" class="new-best" hidden>New best!</p>
+        <p class="big-score" id="over-score">0</p>
+        <dl class="stats">
+          <div><dt>Words</dt><dd id="over-count">0</dd></div>
+          <div><dt>Best score</dt><dd id="over-best">0</dd></div>
+          <div><dt>Longest</dt><dd id="over-longest">–</dd></div>
+          <div><dt>Top word</dt><dd id="over-top">–</dd></div>
+        </dl>
+        <ul id="over-found" class="chips"></ul>
+        <p id="over-total" class="small"></p>
+        <button id="again-btn" type="button" class="primary">Play again</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>

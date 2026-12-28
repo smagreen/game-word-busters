@@ -1,0 +1,7 @@
+# Offensive words the game never accepts. A trailing * blocks everything that starts that way.
+abo abos arsehole* asshole* blowjob* boong* bullshit* chickenshit* chinaman chinamen cocksuck* coolie coolies coon coons
+cum cums cumming cunt* dago dagos dagoes darkie darkies darky fag fags faggot faggots faggy fuck* golliwog* gook gooks gyp gyps gypped
+gypper gyppers gypping gypster gypsters halfbreed* homo homos horseshit* hos jew jews jewed jewing kike kikes kraut krauts lezzie lezzies
+mongol mongols mongolism mongoloid* motherfuck* negress* negro* nigga* nigger* pickaninn* poofter* rape raped raper rapers rapes raping rapist rapists
+redskin redskins retard retards retarded shit* shiksa* slut* spastic spastics spic spics spick spicks squaw squaws trannie trannies tranny
+twat twats wank* wetback* whore* whoring whorish wog wogs wop wops yid yids

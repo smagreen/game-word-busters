@@ -48,7 +48,7 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 - A solver finds every word on a board before it's shown. A board that fails the check is thrown away and the next one is tried.
 - **To pass (builder's calls, tuned by measuring real boards in phase 1):**
   - vowels make up between 30% and 50% of the tiles
-  - it holds at least three times as many everyday words as the word target
+  - it holds at least three times as many everyday words as the word target. With no target, at least 45, 110 or 190 everyday words on a Small, Medium or Large board, which is about the average (measured in phase 1)
   - for a points target, its everyday words are worth at least three times the target
 - The search is bounded. If no board passes, the best one tried is used, but never one on which the target can't be reached.
 

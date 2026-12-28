@@ -1,0 +1,190 @@
+// Draws the board: a raised frame, a sunken well, and bevelled hexagon tiles (spec §9).
+// Each look of tile is drawn once per size to an offscreen canvas, then stamped.
+
+import { tileValue } from '../game/scoring';
+import type { Layout } from './layout';
+
+export const TILE = '#f7f8ff';
+const TILE_INK = '#2b2a4c';
+export const PICKED = '#6a5cff';
+const GOOD = '#22b573', REPEAT = '#ffb21f', BAD = '#f2545b', GREY = '#c3c8da';
+
+export type FlashKind = 'accepted' | 'repeat' | 'unknown';
+export const FLASH_MS = 420;
+const FLASH_COLOURS: Record<FlashKind, string> = { accepted: GOOD, repeat: REPEAT, unknown: BAD };
+
+export interface Scene {
+  layout: Layout;
+  dpr: number;
+  tiles: string[];
+  /** Letters are shown only while playing or at the end, never when paused. */
+  hidden: boolean;
+  over: boolean;
+  path: number[];
+  /** The finger, so the joining line can follow it. */
+  finger: { x: number; y: number } | null;
+  flash: { cells: number[]; kind: FlashKind; start: number } | null;
+  now: number;
+}
+
+/** Mix a #rrggbb colour towards white (amount > 0) or black (amount < 0). */
+function shade(hex: string, amount: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) =>
+    Math.round(amount >= 0 ? v + (255 - v) * amount : v * (1 + amount)));
+  return `rgb(${ch[0]}, ${ch[1]}, ${ch[2]})`;
+}
+
+/** A rounded hexagon with corners `size` from (x, y): pointy side up, or flat side up. */
+function hexPath(g: CanvasRenderingContext2D, x: number, y: number, size: number, round: number, flat = false): void {
+  const pts = Array.from({ length: 6 }, (_, k) => {
+    const a = (Math.PI / 3) * k + (flat ? 0 : Math.PI / 6);
+    return [x + size * Math.cos(a), y + size * Math.sin(a)] as const;
+  });
+  g.beginPath();
+  g.moveTo((pts[5]![0] + pts[0]![0]) / 2, (pts[5]![1] + pts[0]![1]) / 2);
+  for (let k = 0; k < 6; k++) {
+    const p = pts[k]!, q = pts[(k + 1) % 6]!;
+    g.arcTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, round);
+  }
+  g.closePath();
+}
+
+interface Sprite { canvas: HTMLCanvasElement; half: number }
+const cache = new Map<string, Sprite>();
+export const clearSpriteCache = () => cache.clear();
+
+function tileSprite(colour: string, side: number, dpr: number, lifted: boolean): Sprite {
+  const key = `${colour}|${side}|${dpr}|${lifted}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const half = Math.ceil(side * 1.4);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = Math.ceil(2 * half * dpr);
+  const g = canvas.getContext('2d')!;
+  g.scale(dpr, dpr);
+  g.translate(half, half);
+  const s = side * 0.95, r = side * 0.2;
+
+  g.save();
+  g.shadowColor = lifted ? 'rgba(40, 32, 90, 0.42)' : 'rgba(40, 32, 90, 0.3)';
+  g.shadowBlur = side * (lifted ? 0.35 : 0.14) * dpr;
+  g.shadowOffsetX = side * 0.04 * dpr;
+  g.shadowOffsetY = side * (lifted ? 0.2 : 0.08) * dpr;
+  g.fillStyle = shade(colour, -0.3);
+  hexPath(g, 0, 0, s, r);
+  g.fill();
+  g.restore();
+
+  // Bevelled rim, lit from the top left.
+  const rim = g.createLinearGradient(-s * 0.7, -s * 0.8, s * 0.7, s * 0.8);
+  rim.addColorStop(0, shade(colour, 0.6));
+  rim.addColorStop(0.45, shade(colour, -0.06));
+  rim.addColorStop(1, shade(colour, -0.3));
+  g.fillStyle = rim;
+  hexPath(g, 0, 0, s, r);
+  g.fill();
+
+  // Gently domed top, with a gloss near the top left.
+  const face = g.createLinearGradient(0, -s, 0, s);
+  face.addColorStop(0, shade(colour, 0.3));
+  face.addColorStop(0.55, colour);
+  face.addColorStop(1, shade(colour, -0.08));
+  g.fillStyle = face;
+  hexPath(g, 0, -s * 0.02, s * 0.84, r * 0.8);
+  g.fill();
+  g.save();
+  g.clip();
+  const gloss = g.createRadialGradient(-s * 0.3, -s * 0.5, 0, -s * 0.3, -s * 0.5, s);
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+  gloss.addColorStop(0.5, 'rgba(255, 255, 255, 0.1)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  g.fillStyle = gloss;
+  g.fillRect(-s, -s, 2 * s, 2 * s);
+  g.restore();
+
+  const sprite = { canvas, half };
+  cache.set(key, sprite);
+  return sprite;
+}
+
+function drawBoard(g: CanvasRenderingContext2D, sc: Scene): void {
+  const { cx, cy, frame, well, side, centres } = sc.layout;
+  g.save();
+  g.shadowColor = 'rgba(60, 55, 130, 0.22)';
+  g.shadowBlur = side * 0.5 * sc.dpr;
+  g.shadowOffsetY = side * 0.15 * sc.dpr;
+  const top = g.createLinearGradient(0, cy - frame, 0, cy + frame);
+  top.addColorStop(0, '#ffffff');
+  top.addColorStop(1, '#e6e9f7');
+  g.fillStyle = top;
+  hexPath(g, cx, cy, frame, side * 0.8, true);
+  g.fill();
+  g.restore();
+  const sunk = g.createLinearGradient(0, cy - well, 0, cy + well);
+  sunk.addColorStop(0, '#aab3d6');
+  sunk.addColorStop(0.25, '#bcc4e2');
+  sunk.addColorStop(1, '#cbd2ea');
+  g.fillStyle = sunk;
+  hexPath(g, cx, cy, well, side * 0.6, true);
+  g.fill();
+  g.fillStyle = 'rgba(55, 65, 120, 0.12)';
+  for (const c of centres) { hexPath(g, c.x, c.y, side * 0.95, side * 0.2); g.fill(); }
+}
+
+export function draw(g: CanvasRenderingContext2D, sc: Scene): void {
+  const { width, height, side, centres } = sc.layout;
+  g.clearRect(0, 0, width, height);
+  drawBoard(g, sc);
+
+  const picked = new Set(sc.path);
+  const age = sc.flash ? (sc.now - sc.flash.start) / FLASH_MS : 1;
+  const flash = sc.flash && age < 1 ? sc.flash : null;
+  const flashed = new Set(flash?.cells);
+  const shake = flash?.kind === 'unknown' ? Math.sin(age * Math.PI * 6) * side * 0.09 * (1 - age) : 0;
+  const pop = flash?.kind === 'accepted' ? Math.sin(Math.min(1, age * 1.6) * Math.PI) * 0.13 : 0;
+
+  const place = (i: number) => {
+    const on = picked.has(i), lit = !on && flashed.has(i);
+    return { on, lit, x: centres[i]!.x + (lit ? shake : 0), y: centres[i]!.y - (on ? side * 0.08 : 0), k: on ? 1.05 : lit ? 1 + pop : 1 };
+  };
+  const stamp = (i: number, colour: string, alpha = 1) => {
+    const p = place(i);
+    const s = tileSprite(colour, side, sc.dpr, p.on);
+    const h = s.half * p.k;
+    g.globalAlpha = alpha;
+    g.drawImage(s.canvas, p.x - h, p.y - h, 2 * h, 2 * h);
+    g.globalAlpha = 1;
+  };
+  const rest = sc.over ? GREY : TILE;
+  // Resting tiles first, so lifted and popping ones sit on top of them.
+  centres.forEach((_, i) => { if (!picked.has(i)) stamp(i, rest); });
+  for (const i of flashed) if (!picked.has(i)) stamp(i, FLASH_COLOURS[flash!.kind], age < 0.5 ? 1 : 2 - 2 * age);
+  for (const i of picked) stamp(i, PICKED);
+
+  if (sc.hidden) return;
+
+  if (sc.path.length) {
+    g.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+    g.lineWidth = side * 0.26;
+    g.lineCap = g.lineJoin = 'round';
+    g.beginPath();
+    sc.path.forEach((i, k) => { const p = place(i); if (k) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); });
+    if (sc.finger) g.lineTo(sc.finger.x, sc.finger.y);
+    g.stroke();
+  }
+
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  sc.tiles.forEach((tile, i) => {
+    const p = place(i);
+    const light = p.on || (p.lit && age < 0.6);
+    g.fillStyle = light ? '#ffffff' : TILE_INK;
+    g.font = `800 ${side * (tile.length > 1 ? 0.68 : 0.86) * p.k}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
+    g.fillText(tile.length > 1 ? 'Qu' : tile.toUpperCase(), p.x, p.y + side * 0.22);
+    g.font = `700 ${side * 0.3}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
+    g.globalAlpha = 0.65;
+    g.fillText(String(tileValue(tile)), p.x, p.y + side * 0.66);
+    g.globalAlpha = 1;
+  });
+}
