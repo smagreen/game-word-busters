@@ -7,7 +7,7 @@ const state = (page: Page) => hook<{
   best: number; left: number; hidden: boolean; everyday: number;
 }>(page, 'state');
 
-// Row by row: 4, 5, 6, 7, 6, 5, 4 cells. Top row spells H O U S, with E under the S.
+// On the Medium board, row by row: 4, 5, 6, 5, 4 cells. Top row spells H O U S, with E under the S.
 const LETTERS = ['h', 'o', 'u', 's', 'z', 'z', 'z', 'z', 'e'];
 const HOUSE = [0, 1, 2, 3, 8];
 
@@ -42,7 +42,7 @@ test('starts with the letters hidden, then plays a good board', async ({ page })
   await expect(page.locator('#countin')).toBeHidden();
   const s = await state(page);
   expect(s.hidden).toBe(false);
-  expect(s.everyday).toBeGreaterThanOrEqual(110);
+  expect(s.everyday).toBeGreaterThanOrEqual(75);
   await expect(page.locator('#clock')).toHaveText('2:58');
 });
 
@@ -102,7 +102,7 @@ test('counts the word being traced when time runs out, then plays again', async 
   await drag(page, HOUSE, false);
   await hook(page, 'time', 50);
   await expect(page.getByRole('heading', { name: "Time's up!" })).toBeVisible();
-  await expect(page.locator('#over-score')).toHaveText('16');
+  await expect(page.locator('#over-big')).toHaveText('16');
   await expect(page.locator('#new-best')).toBeVisible();
   await expect(page.locator('#over-longest')).toHaveText('house');
   await page.getByRole('button', { name: 'Play again' }).click();
@@ -110,12 +110,14 @@ test('counts the word being traced when time runs out, then plays again', async 
   expect(await state(page)).toMatchObject({ status: 'ready', score: 0, found: [] });
   await expect.poll(async () => (await state(page)).status).toBe('playing');
   await page.reload();
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
   await expect(page.locator('#best')).toHaveText('16');
 });
 
 test('the board fits, with letters big enough for a finger', async ({ page }) => {
   const w = (await hook<number>(page, 'side')) * Math.sqrt(3);
-  expect(w).toBeGreaterThanOrEqual(44);
+  // The narrowest phones (320 px) get slightly smaller tiles.
+  expect(w).toBeGreaterThanOrEqual(page.viewportSize()!.width < 360 ? 42 : 50);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -165,4 +167,117 @@ test('remembers the sound switch', async ({ page }) => {
   await page.reload();
   await expect(page.locator('#start .sound-box')).not.toBeChecked();
   await expect(page.locator('#paused .sound-box')).not.toBeChecked();
+});
+
+const WORDS = [[2, 3], [5, 6], [6, 7], [2, 3, 8], HOUSE]; // with TILES below: us, ti, in, use, house
+const TILES = 'h o u s r t i n e a l d g qu i t s o m p a e r w'.split(' ');
+
+test('a word target ends as a win, and keeps the fastest time', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Word target' }).click();
+  await page.getByRole('radio', { name: /Beginner/ }).click();
+  await expect(page.locator('#mode-best')).toHaveText('No record yet');
+  await expect(page.locator('#count')).toHaveText('0 / 5 words');
+  await hook(page, 'letters', TILES);
+  await hook(page, 'time', 100_000);
+  for (const w of WORDS.slice(0, 4)) await drag(page, w);
+  await expect(page.locator('#count')).toHaveText('4 / 5 words');
+  await drag(page, WORDS[4]!);
+  await expect(page.getByRole('heading', { name: 'Target reached!' })).toBeVisible();
+  await expect(page.locator('#over-big')).toHaveText(/^1:2[0-3]$/);
+  await expect(page.locator('#new-best')).toBeVisible();
+  await page.getByRole('button', { name: 'Change game' }).click();
+  await expect(page.locator('#mode-best')).toHaveText(/^Fastest: 1:2[0-3]$/);
+  await page.getByRole('radio', { name: /Hard/ }).click();
+  await expect(page.locator('#mode-best')).toHaveText('No record yet');
+});
+
+test('a missed target says how close it was', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Points target' }).click();
+  await page.getByRole('radio', { name: /Expert/ }).click();
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await expect(page.locator('#tally')).toHaveText('16 / 250 pts · 1 word');
+  await hook(page, 'time', 20);
+  await expect(page.getByRole('heading', { name: "Time's up!" })).toBeVisible();
+  await expect(page.locator('#over-unit')).toHaveText('of 250 points');
+  await expect(page.locator('#new-best')).toBeHidden();
+  await expect(page.locator('#over-best')).toHaveText('–');
+});
+
+test('most words keeps a record of words, and the choice is remembered', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Most words' }).click();
+  await page.getByRole('radio', { name: /Small/ }).click();
+  expect((await state(page) as any).letters).toBe(19);
+  await page.getByRole('radio', { name: /Large/ }).click();
+  expect((await state(page) as any).letters).toBe(37);
+  await hook(page, 'letters', LETTERS);
+  await drag(page, HOUSE);
+  await expect(page.locator('#best')).toHaveText('1');
+  await hook(page, 'time', 20);
+  await expect(page.locator('#over-unit')).toHaveText('word');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Most words' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /Large/ })).toBeChecked();
+  await expect(page.locator('#mode-best')).toHaveText('Best: 1 word');
+});
+
+test('closing the app mid-game loses nothing', async ({ page }) => {
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await hook(page, 'time', 60_000);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  const s = await state(page);
+  expect(s).toMatchObject({ status: 'paused', score: 16, found: ['house'], hidden: true });
+  expect(s.left).toBeGreaterThan(55_000);
+  expect(s.left).toBeLessThanOrEqual(60_000);
+  await page.getByRole('button', { name: 'Carry on' }).click();
+  await drag(page, HOUSE);
+  await expect(page.locator('#word')).toHaveText('HOUSE: already found');
+});
+
+test('a broken save starts afresh with a notice, keeping records', async ({ page }) => {
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await page.evaluate(() => {
+    // Stop the page saving over it on the way out.
+    const set = Storage.prototype.setItem;
+    set.call(localStorage, 'wordbusters.game.v1', '{oops');
+    Storage.prototype.setItem = () => {};
+  });
+  await page.reload();
+  await expect(page.locator('#toast')).toContainText("couldn't be loaded");
+  await expect(page.locator('#mode-best')).toHaveText('Best: 16');
+});
+
+test('ending a game early asks first, then shows the results', async ({ page }) => {
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('button', { name: 'How to play' }).click();
+  await page.getByRole('button', { name: 'Got it' }).click();
+  await page.getByRole('button', { name: 'End game' }).click();
+  await page.getByRole('button', { name: 'Keep playing' }).click();
+  expect((await state(page)).status).toBe('playing');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('button', { name: 'End game' }).click();
+  await page.locator('#end-go-btn').click();
+  await expect(page.getByRole('heading', { name: 'Game ended' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+});
+
+test('can be added to the home screen', async ({ page, request }) => {
+  const m = await (await request.get('/manifest.webmanifest')).json();
+  expect(m).toMatchObject({ name: 'Word Busters', display: 'standalone' });
+  for (const src of ['/icon-180.png', ...m.icons.map((i: { src: string }) => i.src)]) {
+    expect((await request.get(src)).headers()['content-type']).toBe('image/png');
+  }
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', '/icon-180.png');
+});
+
+test('the whole menu fits, with How to play in reach', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Word target' }).click(); // the tallest it gets
+  const [howto, start] = await Promise.all([page.locator('#start .howto-btn').boundingBox(), page.locator('#start-btn').boundingBox()]);
+  expect(howto!.y + howto!.height).toBeLessThanOrEqual(start!.y);
 });

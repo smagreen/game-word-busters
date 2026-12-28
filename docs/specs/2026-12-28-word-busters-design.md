@@ -35,8 +35,8 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 ## 3. Board and letters
 
 ### 3.1 Board
-- One large hexagon made of small hexagons, pointy side up. Each touches up to 6 others.
-- **Sizes (builder's call):** Small 19, Medium 37 (the default), Large 61. They are 5, 7 and 9 hexagons across the middle.
+- A hexagon-shaped board of small hexagons, pointy side up. Each touches up to 6 others.
+- **Sizes:** Small 19, Medium 24 (the default), Large 37. They are 5, 6 and 7 hexagons across the middle. Players found 37 too big as the default, so 61 was dropped (phase 3).
 - The board doesn't change during a game.
 
 ### 3.2 Letters (builder's calls)
@@ -49,7 +49,7 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 - A solver finds every word on a board before it's shown. A board that fails the check is thrown away and the next one is tried.
 - **To pass (builder's calls, tuned by measuring real boards in phase 1):**
   - vowels make up between 30% and 50% of the tiles
-  - it holds at least three times as many everyday words as the word target. With no target, at least 45, 110 or 190 everyday words on a Small, Medium or Large board, which is about the average (measured in phase 1)
+  - it holds at least three times as many everyday words as the word target, and never fewer than 55, 75 or 120 on a Small, Medium or Large board, which is a little above average
   - for a points target, its everyday words are worth at least three times the target
 - The search is bounded. If no board passes, the best one tried is used, but never one on which the target can't be reached.
 
@@ -127,7 +127,7 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 |---|---|---|
 | **Most points** | highest score in 3 minutes | best score |
 | **Most words** | most words in 3 minutes | most words |
-| **Word target** | 5 Beginner, 10 Easy, 20 Hard, 25 Expert, within 3 minutes | fastest time |
+| **Word target** | 5 Beginner, 10 Easy, 25 Hard, 35 Expert, within 3 minutes, on any board size | fastest time |
 | **Points target** | reach the points within 3 minutes | fastest time |
 | **Daily challenge** | most points on the day's board | that day's score |
 
@@ -136,7 +136,7 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 - Records are kept separately for each mode, level and board size.
 
 ### 7.1 Daily challenge
-- One 37-letter board a day, 3 minutes, most points. The player's local date is the seed, so everyone on the same version of the game gets the same board.
+- One board a day (37 letters was agreed before Medium became 24; to confirm in phase 4), 3 minutes, most points. The player's local date is the seed, so everyone on the same version of the game gets the same board.
 - **One attempt.** It counts as used once the board is revealed. Closing the app pauses it, and it can be finished later the same day.
 - Afterwards the daily shows the result, the missed words and a Share button. The shared text has the score, word count and longest word's length, but not the words **(builder's call)**.
 
@@ -207,3 +207,10 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
   - Daily: one 37-letter board, 3 minutes, most points, one attempt.
   - XP/Kudos in a later phase, kept on the device.
   - The repo is private.
+- 2026-12-28 (Steve, after phase 2): boards had too many repeats of the same letters, so each letter is capped (§3.2).
+- 2026-12-28 (Steve, phase 3): new word targets, after 28 words in one game. Hard was offered as 20–25 and is set to 25 (builder's call). Players found the 37-letter board too big.
+- 2026-12-28 (phase 3, builder's calls):
+  - Sizes are 19, 24 (default) and 37. Richer boards are picked, so every target works on every size.
+  - The old best score counts as Most points on a Large board.
+  - A game can be ended early, after a check, and still shows the results.
+  - Finished games are kept on the device, ready for XP.

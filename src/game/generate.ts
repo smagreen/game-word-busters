@@ -1,8 +1,10 @@
 // Deals the letters, and checks that a board is worth playing (spec §3.2, §3.3).
 
 import type { Dictionary } from './dictionary';
-import { makeGrid, type Grid } from './hex';
+import { makeGrid, type Grid, type Size } from './hex';
+import { target, type Choice } from './modes';
 import { makeRng, next, type Rng } from './rng';
+import { wordScore } from './scoring';
 import { solve, type Solution } from './solver';
 
 /** How often each tile comes up, per 100 or so: roughly its share of letters in English words. */
@@ -38,34 +40,44 @@ export interface Needs {
   words: number;
   /** At least one everyday word this long. */
   longest: number;
+  /** Everyday words worth at least this many points in all. */
+  points: number;
 }
 
-/** What a board must hold when the mode has no target, by radius. Set from measuring real boards (scripts/measure-boards.ts). */
-export const NEEDS: Record<number, Needs> = {
-  2: { words: 45, longest: 5 },
-  3: { words: 110, longest: 6 },
-  4: { words: 190, longest: 6 },
+/** What any board must hold: a little above the average for its size (measured with scripts/measure-boards.ts). */
+const BASE: Record<Size, Needs> = {
+  small: { words: 55, longest: 5, points: 0 },
+  medium: { words: 75, longest: 6, points: 0 },
+  large: { words: 120, longest: 6, points: 0 },
 };
 
-export interface Board { grid: Grid; tiles: string[]; seed: number; words: Map<string, Solution> }
+/** A target needs a board with at least three times as much to find (spec §3.3). */
+export function needsFor(c: Choice): Needs {
+  const base = BASE[c.size], t = target(c);
+  return { ...base, words: Math.max(base.words, 3 * (t.words ?? 0)), points: 3 * (t.points ?? 0) };
+}
 
-const MAX_TRIES = 60;
+export interface Board { grid: Grid; tiles: string[]; words: Map<string, Solution> }
+
+/** Enough for the hardest case, an Expert word target on a Small board: about 1 deal in 100 passes. */
+const MAX_TRIES = 4000;
 
 /** The first board from this seed that passes the check, or the wordiest one tried. */
-export function makeBoard(seed: number, radius: number, dict: Dictionary, needs: Needs = NEEDS[radius]!): Board {
-  const grid = makeGrid(radius);
+export function makeBoard(seed: number, choice: Choice, dict: Dictionary): Board {
+  const grid = makeGrid(choice.size);
+  const needs = needsFor(choice);
   const rng = makeRng(seed);
   let best: Board | null = null, bestCount = -1;
-  for (let t = 0; t < MAX_TRIES; t++) {
+  for (let t = 0; t < MAX_TRIES || !best; t++) {
     const tiles = dealTiles(rng, grid.cells.length);
     const v = vowelShare(tiles);
-    if ((v < 0.3 || v > 0.5) && t < MAX_TRIES - 1) continue;
+    if (v < 0.3 || v > 0.5) continue;
     const words = solve(grid, tiles, dict);
-    let count = 0, longest = 0;
-    for (const s of words.values()) if (s.everyday) { count++; longest = Math.max(longest, s.word.length); }
-    const board = { grid, tiles, seed, words };
-    if (count >= needs.words && longest >= needs.longest) return board;
+    let count = 0, longest = 0, points = 0;
+    for (const s of words.values()) if (s.everyday) { count++; longest = Math.max(longest, s.word.length); points += wordScore(s.word); }
+    const board = { grid, tiles, words };
+    if (count >= needs.words && longest >= needs.longest && points >= needs.points) return board;
     if (count > bestCount) { best = board; bestCount = count; }
   }
-  return best!;
+  return best;
 }

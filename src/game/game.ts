@@ -3,6 +3,7 @@
 
 import type { Dictionary } from './dictionary';
 import type { Board } from './generate';
+import { target, type Choice } from './modes';
 import { wordScore } from './scoring';
 
 export const GAME_MS = 3 * 60 * 1000;
@@ -22,7 +23,21 @@ export class Game {
   private left = GAME_MS;
   private since = 0;
 
-  constructor(readonly board: Board, private dict: Dictionary) {}
+  constructor(readonly board: Board, private dict: Dictionary, readonly choice: Choice) {}
+
+  /** Carry on a saved game: it comes back paused. */
+  restore(words: string[], left: number): void {
+    this.found = words.filter((w) => this.board.words.has(w)).map((word) => ({ word, points: wordScore(word) }));
+    this.score = this.found.reduce((s, f) => s + f.points, 0);
+    this.left = left;
+    this.status = 'paused';
+  }
+
+  /** Has this mode's target been reached? Always false in the modes without one. */
+  get reached(): boolean {
+    const t = target(this.choice);
+    return (t.words !== undefined && this.found.length >= t.words) || (t.points !== undefined && this.score >= t.points);
+  }
 
   /** Start, or carry on after a pause. */
   start(now: number): void {
@@ -41,8 +56,9 @@ export class Game {
     return this.status === 'playing' ? Math.max(0, this.left - (now - this.since)) : this.left;
   }
 
-  finish(): void {
-    this.left = 0;
+  /** End the game, keeping the time left. */
+  finish(now: number): void {
+    this.left = this.remaining(now);
     this.status = 'over';
   }
 

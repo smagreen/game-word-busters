@@ -156,7 +156,7 @@ button.chip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--raise
 .card h2 { margin: 16px 0 8px; font-size: 16px; }
 .card .hint { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
 /* Play again stays in reach while the word lists scroll. */
-#over .card { padding-bottom: 0; }
+#start .card, #howto .card, #over .card { padding-bottom: 0; }
 .foot { position: sticky; bottom: 0; margin: 0 -22px; padding: 10px 22px 22px; background: linear-gradient(rgba(242, 244, 251, 0), #f2f4fb 12px); }
 
 .chips button {
@@ -215,7 +215,57 @@ button.chip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--raise
   #found { height: 34px; }
   #word { height: 40px; margin-top: 0; }
   #hud { padding-top: 6px; }
+  /* Fit the whole menu on the smallest phones. */
+  #start .card { padding-top: 12px; }
+  #start .brand { font-size: 26px; }
+  #start .field { margin-top: 6px; }
+  #start .field-label { margin-bottom: 2px; }
+  #start .note { margin: 6px 4px 8px; }
+  #start .foot { padding: 8px 22px 14px; margin-top: 0; }
+  #start .segmented button { min-height: 38px; }
+  #start .segmented small { font-size: 11px; }
 }
+
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; }
+.row .toggle { margin: 0; height: 48px; }
+.row + .primary { margin-top: 16px; }
+.row + .foot { margin-top: 4px; }
+.secondary {
+  height: 48px;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  background: linear-gradient(#ffffff, #eceffa);
+  box-shadow: 0 3px 0 var(--raise-edge), 0 6px 14px var(--raise-shadow);
+}
+.secondary:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--raise-edge); }
+.secondary:focus-visible, .segmented button:focus-visible { outline: 3px solid var(--accent-hi); outline-offset: 2px; }
+.foot .secondary { height: 52px; }
+
+.field { margin: 12px 0 0; text-align: left; }
+.field-label { margin: 0 0 5px 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.segmented { display: grid; gap: 4px; padding: 4px; border-radius: 14px; background: var(--panel); }
+.segmented.two { grid-template-columns: 1fr 1fr; }
+.segmented.three { grid-template-columns: repeat(3, 1fr); }
+.segmented.four { grid-template-columns: repeat(4, 1fr); }
+.segmented button { min-height: 44px; padding: 3px 2px; border: 0; border-radius: 10px; font: inherit; font-size: 15px; line-height: 1.2; font-weight: 700; color: var(--ink); background: none; cursor: pointer; }
+.segmented small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+.segmented button[aria-checked='true'] { color: #fff; background: var(--accent-lo); box-shadow: 0 2px 0 var(--accent-edge); }
+.segmented button[aria-checked='true'] small { color: #e6e3ff; }
+.card .note { margin: 12px 4px 14px; font-size: 14px; min-height: 2.8em; }
+.card .game-name { margin: 4px 0 0; font-weight: 700; color: var(--muted); }
+.big-score small { font-size: 18px; font-weight: 700; color: var(--muted); }
+
+.points { margin: 0 0 12px; display: grid; gap: 4px; }
+.points div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 10px; background: var(--panel); font-size: 14px; }
+.points dd { margin: 0; font-weight: 800; color: var(--accent-lo); white-space: nowrap; }
+
+#toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 20; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 14px; background: #2b2a4c; color: #fff; font-size: 15px; text-align: center; }
 
 /* Wide windows: the words go beside the board, which stays in the middle. */
 @media (min-width: 700px) and (min-aspect-ratio: 5 / 4) {

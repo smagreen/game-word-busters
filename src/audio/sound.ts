@@ -127,6 +127,14 @@ export function sfxSparkle(): void {
   }
 }
 
+/** Target reached: a rising fanfare. */
+export function sfxWin(): void {
+  [0, 2, 3, 5, 7].forEach((step, k) => {
+    tone(note(step), k * 0.1, k === 4 ? 0.9 : 0.3, { type: 'triangle', gain: 0.17 });
+    tone(note(step - 5), k * 0.1, k === 4 ? 0.9 : 0.3, { gain: 0.1 });
+  });
+}
+
 /** Time's up. */
 export function sfxEnd(): void {
   tone(523.25, 0, 0.3, { type: 'triangle', gain: 0.16 });

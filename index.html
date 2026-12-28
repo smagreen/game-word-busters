@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#f3efff" />
     <meta name="description" content="Word Busters: join touching letters on a hexagon board to spell as many words as you can in 3 minutes." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Word Busters" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>Word Busters</title>
     <link rel="stylesheet" href="/src/ui/style.css" />
@@ -15,7 +21,7 @@
       <div id="clock" role="timer" aria-label="Time left">3:00</div>
       <div id="best-chip" class="chip best" title="Best score"><span aria-hidden="true">★</span> <span id="best">0</span></div>
     </header>
-    <p id="tally"><span id="score">0</span> pts · <span id="count">0 words</span></p>
+    <p id="tally"><span id="score">0</span><span id="score-goal"></span> pts · <span id="count">0 words</span></p>
     <div id="word" role="status"></div>
     <div id="play">
       <main id="stage">
@@ -32,39 +38,107 @@
     <div id="start" class="overlay">
       <div class="card" role="dialog" aria-labelledby="start-title">
         <h1 id="start-title" class="brand">Word Busters</h1>
-        <p>Score as many points as you can in <b>3 minutes</b>.</p>
-        <ul class="rules">
-          <li><b>Slide</b> through touching letters to spell a word, then let go.</li>
-          <li>Or <b>tap</b> the letters one by one, then tap the last one again.</li>
-          <li>Use each letter once per word. Longer words score much more.</li>
-        </ul>
-        <label class="toggle"><span>Sound</span><input class="sound-box" type="checkbox" role="switch" /></label>
-        <button id="start-btn" type="button" class="primary" disabled>Loading words…</button>
-        <div id="load-error" hidden>
-          <p>The word list couldn't be loaded. Check your connection.</p>
-          <button id="retry-btn" type="button" class="primary">Try again</button>
+        <div class="field">
+          <div class="field-label" id="modes-label">Game</div>
+          <div id="modes" class="segmented two" role="radiogroup" aria-labelledby="modes-label"></div>
         </div>
+        <div class="field" id="level-field" hidden>
+          <div class="field-label" id="levels-label">Level</div>
+          <div id="levels" class="segmented four" role="radiogroup" aria-labelledby="levels-label"></div>
+        </div>
+        <div class="field">
+          <div class="field-label" id="sizes-label">Board</div>
+          <div id="sizes" class="segmented three" role="radiogroup" aria-labelledby="sizes-label"></div>
+        </div>
+        <p class="note"><span id="mode-note"></span> <b id="mode-best"></b></p>
+        <div class="row">
+          <button type="button" class="secondary howto-btn">How to play</button>
+          <label class="toggle"><span>Sound</span><input class="sound-box" type="checkbox" role="switch" /></label>
+        </div>
+        <div class="foot">
+          <button id="start-btn" type="button" class="primary" disabled>Loading words…</button>
+          <div id="load-error" hidden>
+            <p>The word list couldn't be loaded. Check your connection.</p>
+            <button id="retry-btn" type="button" class="primary">Try again</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="howto" class="overlay" hidden>
+      <div class="card" role="dialog" aria-labelledby="howto-title">
+        <h1 id="howto-title">How to play</h1>
+        <ul class="rules">
+          <li><b>Slide</b> through touching letters to spell a word, then let go. Slide back to undo a letter.</li>
+          <li>Or <b>tap</b> the letters one by one, then tap the last one again.</li>
+          <li>Words need two letters or more. Use each hexagon once per word; every letter is free again for the next.</li>
+          <li>Each word scores once. A wrong word costs nothing.</li>
+          <li>Pausing stops the clock and hides the letters. So does leaving the app, and your game will be waiting.</li>
+        </ul>
+        <h2>Games</h2>
+        <ul class="rules">
+          <li><b>Most points</b> and <b>Most words:</b> do as well as you can in 3 minutes.</li>
+          <li><b>Word target</b> and <b>Points target:</b> get there within 3 minutes. Your record is your fastest time.</li>
+          <li>Each game, level and board size keeps its own record.</li>
+        </ul>
+        <h2>Scoring</h2>
+        <p class="hint">Add up the letters, then multiply for length. Halves round up.</p>
+        <dl class="points">
+          <div><dt>A E I O U L N S T R</dt><dd>1</dd></div>
+          <div><dt>D G</dt><dd>2</dd></div>
+          <div><dt>B C M P</dt><dd>3</dd></div>
+          <div><dt>F H V W Y</dt><dd>4</dd></div>
+          <div><dt>K</dt><dd>5</dd></div>
+          <div><dt>J X</dt><dd>8</dd></div>
+          <div><dt>Z</dt><dd>10</dd></div>
+          <div><dt>Qu (one tile, two letters)</dt><dd>11</dd></div>
+        </dl>
+        <dl class="points">
+          <div><dt>4 letters</dt><dd>× 1.5</dd></div>
+          <div><dt>5 letters</dt><dd>× 2</dd></div>
+          <div><dt>6 letters</dt><dd>× 3</dd></div>
+          <div><dt>7 letters or more</dt><dd>× 4</dd></div>
+        </dl>
+        <p class="hint">HOUSE is 4 + 1 + 1 + 1 + 1 = 8, × 2 = 16.</p>
         <p class="small"><a href="/dictionary-licence.txt" target="_blank" rel="noopener">Dictionary: SCOWL, © Kevin Atkinson</a></p>
+        <div class="foot"><button id="howto-close" type="button" class="primary">Got it</button></div>
       </div>
     </div>
 
     <div id="paused" class="overlay" hidden>
       <div class="card" role="dialog" aria-labelledby="paused-title">
         <h1 id="paused-title">Paused</h1>
+        <p id="paused-game" class="game-name"></p>
         <p>The clock has stopped and the letters are hidden.</p>
         <label class="toggle"><span>Sound</span><input class="sound-box" type="checkbox" role="switch" /></label>
+        <div class="row">
+          <button type="button" class="secondary howto-btn">How to play</button>
+          <button id="end-btn" type="button" class="secondary">End game</button>
+        </div>
         <button id="resume-btn" type="button" class="primary">Carry on</button>
+      </div>
+    </div>
+
+    <div id="confirm" class="overlay" hidden>
+      <div class="card" role="alertdialog" aria-labelledby="confirm-title">
+        <h1 id="confirm-title">End this game?</h1>
+        <p>You'll see your score and the words you missed.</p>
+        <div class="row">
+          <button id="end-go-btn" type="button" class="secondary">End game</button>
+          <button id="keep-btn" type="button" class="primary">Keep playing</button>
+        </div>
       </div>
     </div>
 
     <div id="over" class="overlay" hidden>
       <div class="card" role="dialog" aria-labelledby="over-title">
         <h1 id="over-title">Time's up!</h1>
+        <p id="over-game" class="game-name"></p>
         <p id="new-best" class="new-best" hidden>New best!</p>
-        <p class="big-score" id="over-score">0</p>
+        <p class="big-score"><span id="over-big">0</span> <small id="over-unit"></small></p>
         <dl class="stats">
-          <div><dt>Words</dt><dd id="over-count">0</dd></div>
-          <div><dt>Best score</dt><dd id="over-best">0</dd></div>
+          <div><dt id="over-other-label">Words</dt><dd id="over-other">0</dd></div>
+          <div><dt id="over-best-label">Best score</dt><dd id="over-best">0</dd></div>
           <div><dt>Longest</dt><dd id="over-longest">–</dd></div>
           <div><dt>Top word</dt><dd id="over-top">–</dd></div>
         </dl>
@@ -78,9 +152,11 @@
           <ul id="over-found" class="chips"></ul>
         </section>
         <p id="over-total" class="small"></p>
-        <div class="foot"><button id="again-btn" type="button" class="primary">Play again</button></div>
+        <div class="foot row"><button id="menu-btn" type="button" class="secondary">Change game</button><button id="again-btn" type="button" class="primary">Play again</button></div>
       </div>
     </div>
+
+    <div id="toast" role="status" hidden></div>
 
     <script type="module" src="/src/ui/main.ts"></script>
   </body>

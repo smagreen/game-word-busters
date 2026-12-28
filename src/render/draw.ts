@@ -3,7 +3,7 @@
 
 import { tileValue } from '../game/scoring';
 import { burstTile, fragmentAt, type Burst } from './burst';
-import type { Layout } from './layout';
+import { corners, type Layout } from './layout';
 
 export const TILE = '#f7f8ff';
 const TILE_INK = '#2b2a4c';
@@ -40,19 +40,23 @@ function shade(hex: string, amount: number): string {
   return `rgb(${ch[0]}, ${ch[1]}, ${ch[2]})`;
 }
 
-/** A rounded hexagon with corners `size` from (x, y): pointy side up, or flat side up. */
-function hexPath(g: CanvasRenderingContext2D, x: number, y: number, size: number, round: number, flat = false): void {
-  const pts = Array.from({ length: 6 }, (_, k) => {
-    const a = (Math.PI / 3) * k + (flat ? 0 : Math.PI / 6);
-    return [x + size * Math.cos(a), y + size * Math.sin(a)] as const;
-  });
+function roundPath(g: CanvasRenderingContext2D, pts: (readonly [number, number])[], round: number): void {
+  const last = pts[pts.length - 1]!;
   g.beginPath();
-  g.moveTo((pts[5]![0] + pts[0]![0]) / 2, (pts[5]![1] + pts[0]![1]) / 2);
-  for (let k = 0; k < 6; k++) {
-    const p = pts[k]!, q = pts[(k + 1) % 6]!;
+  g.moveTo((last[0] + pts[0]![0]) / 2, (last[1] + pts[0]![1]) / 2);
+  pts.forEach((p, k) => {
+    const q = pts[(k + 1) % pts.length]!;
     g.arcTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, round);
-  }
+  });
   g.closePath();
+}
+
+/** A rounded hexagon, pointy side up, with corners `size` from (x, y). */
+function hexPath(g: CanvasRenderingContext2D, x: number, y: number, size: number, round: number): void {
+  roundPath(g, Array.from({ length: 6 }, (_, k) => {
+    const a = (Math.PI / 3) * k + Math.PI / 6;
+    return [x + size * Math.cos(a), y + size * Math.sin(a)] as const;
+  }), round);
 }
 
 interface Sprite { canvas: HTMLCanvasElement; half: number }
@@ -119,19 +123,19 @@ function drawBoard(g: CanvasRenderingContext2D, sc: Scene): void {
   g.shadowColor = 'rgba(60, 55, 130, 0.22)';
   g.shadowBlur = side * 0.5 * sc.dpr;
   g.shadowOffsetY = side * 0.15 * sc.dpr;
-  const top = g.createLinearGradient(0, cy - frame, 0, cy + frame);
+  const top = g.createLinearGradient(0, cy - frame.flat, 0, cy + frame.flat);
   top.addColorStop(0, '#ffffff');
   top.addColorStop(1, '#e6e9f7');
   g.fillStyle = top;
-  hexPath(g, cx, cy, frame, side * 0.8, true);
+  roundPath(g, corners(frame, cx, cy), side * 0.8);
   g.fill();
   g.restore();
-  const sunk = g.createLinearGradient(0, cy - well, 0, cy + well);
+  const sunk = g.createLinearGradient(0, cy - well.flat, 0, cy + well.flat);
   sunk.addColorStop(0, '#aab3d6');
   sunk.addColorStop(0.25, '#bcc4e2');
   sunk.addColorStop(1, '#cbd2ea');
   g.fillStyle = sunk;
-  hexPath(g, cx, cy, well, side * 0.6, true);
+  roundPath(g, corners(well, cx, cy), side * 0.6);
   g.fill();
   g.fillStyle = 'rgba(55, 65, 120, 0.12)';
   for (const c of centres) { hexPath(g, c.x, c.y, side * 0.95, side * 0.2); g.fill(); }
@@ -141,7 +145,7 @@ const WAVE_MS = 450, GREY_MS = 250;
 /** How far a tile has gone grey since time ran out, 0 to 1. */
 function greyed(sc: Scene, i: number): number {
   const { cy, well, centres } = sc.layout;
-  const down = (centres[i]!.y - cy + well) / (2 * well);
+  const down = (centres[i]!.y - cy + well.flat) / (2 * well.flat);
   return Math.min(1, Math.max(0, (sc.now - sc.overAt! - down * WAVE_MS) / GREY_MS));
 }
 
