@@ -196,10 +196,10 @@ test('a missed target says how close it was', async ({ page }) => {
   await page.getByRole('radio', { name: /Expert/ }).click();
   await hook(page, 'letters', TILES);
   await drag(page, HOUSE);
-  await expect(page.locator('#tally')).toHaveText('16 / 250 pts · 1 word');
+  await expect(page.locator('#tally')).toHaveText('16 / 275 pts · 1 word');
   await hook(page, 'time', 20);
   await expect(page.getByRole('heading', { name: "Time's up!" })).toBeVisible();
-  await expect(page.locator('#over-unit')).toHaveText('of 250 points');
+  await expect(page.locator('#over-unit')).toHaveText('of 275 points');
   await expect(page.locator('#new-best')).toBeHidden();
   await expect(page.locator('#over-best')).toHaveText('–');
 });

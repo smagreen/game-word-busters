@@ -127,11 +127,18 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 |---|---|---|
 | **Most points** | highest score in 3 minutes | best score |
 | **Most words** | most words in 3 minutes | most words |
-| **Word target** | 5 Beginner, 10 Easy, 25 Hard, 35 Expert, within 3 minutes, on any board size | fastest time |
+| **Word target** | enough words within 3 minutes (table below) | fastest time |
 | **Points target** | reach the points within 3 minutes | fastest time |
 | **Daily challenge** | most points on the day's board | that day's score |
 
-- **Points targets (builder's call, provisional):** 40 Beginner, 80 Easy, 160 Hard, 250 Expert. To be tuned after real play.
+- **Targets by board size** (Beginner / Easy / Hard / Expert). The points are about 7 a word:
+
+| Board | Words | Points |
+|---|---|---|
+| Small | 5 / 10 / 20 / 30 | 30 / 70 / 140 / 200 |
+| Medium | 5 / 15 / 25 / 40 | 40 / 100 / 175 / 275 |
+| Large | 10 / 20 / 35 / 50 | 60 / 130 / 230 / 350 |
+
 - A target game ends the moment the target is reached, as a win. If time runs out first, the card shows how close it was.
 - Records are kept separately for each mode, level and board size.
 
@@ -214,3 +221,4 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
   - The old best score counts as Most points on a Large board.
   - A game can be ended early, after a check, and still shows the results.
   - Finished games are kept on the device, ready for XP.
+- 2026-12-28 (Steve): the targets were too low, after a player found 50 words on the Large board. They now go by board size, with 50 as Large Expert. The other numbers are builder's calls.

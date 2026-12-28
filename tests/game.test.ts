@@ -108,8 +108,8 @@ describe('boards', () => {
     }
   });
   it('asks for three times the target', () => {
-    expect(needsFor({ mode: 'wordTarget', level: 3, size: 'small' }).words).toBe(105);
-    expect(needsFor({ mode: 'pointsTarget', level: 3, size: 'small' }).points).toBe(750);
+    expect(needsFor({ mode: 'wordTarget', level: 3, size: 'large' }).words).toBe(150);
+    expect(needsFor({ mode: 'pointsTarget', level: 3, size: 'small' }).points).toBe(600);
   });
 });
 
@@ -185,8 +185,8 @@ describe('game', () => {
     expect([4, 5, 6].map((n) => after(goal, n).reached)).toEqual([false, true, true]);
     expect(after(POINTS, 6).reached).toBe(false);
     const all = after({ mode: 'pointsTarget', level: 0, size: 'small' }, words.length);
-    expect(all.reached).toBe(all.score >= 40);
-    expect(all.score).toBeGreaterThanOrEqual(40);
+    expect(all.reached).toBe(all.score >= 30);
+    expect(all.score).toBeGreaterThanOrEqual(30);
   });
   it('comes back paused, with the score worked out again', () => {
     const g = make();

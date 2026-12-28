@@ -281,7 +281,7 @@ function menu(): void {
     { value: 'points', label: 'Most points' }, { value: 'words', label: 'Most words' },
     { value: 'wordTarget', label: 'Word target' }, { value: 'pointsTarget', label: 'Points target' },
   ], c.mode, (v) => { c.mode = v as Mode; });
-  const targets = c.mode === 'pointsTarget' ? POINT_TARGETS : WORD_TARGETS;
+  const targets = (c.mode === 'pointsTarget' ? POINT_TARGETS : WORD_TARGETS)[c.size];
   $('level-field').hidden = !hasTarget(c.mode);
   radios('levels', LEVELS.map((label, i) => ({ value: i, label, small: `${targets[i]} ${c.mode === 'pointsTarget' ? 'pts' : 'words'}` })), c.level, (v) => { c.level = Number(v); });
   radios('sizes', [

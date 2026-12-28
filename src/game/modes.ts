@@ -7,10 +7,21 @@ export const MODES = ['points', 'words', 'wordTarget', 'pointsTarget'] as const;
 export type Mode = (typeof MODES)[number];
 export const LEVELS = ['Beginner', 'Easy', 'Hard', 'Expert'] as const;
 
-/** Raised from 20 and 25 after Steve found 28 words in a game. */
-export const WORD_TARGETS = [5, 10, 25, 35] as const;
-/** Provisional, until there are real scores to set them from. */
-export const POINT_TARGETS = [40, 80, 160, 250] as const;
+/**
+ * Targets by board size and level. A bigger board holds more words, so it asks for more.
+ * Large Expert is the best game seen in play-testing: 50 words in 3 minutes.
+ */
+export const WORD_TARGETS: Record<Size, readonly number[]> = {
+  small: [5, 10, 20, 30],
+  medium: [5, 15, 25, 40],
+  large: [10, 20, 35, 50],
+};
+/** About 7 points a word: what a mix of mostly 2 to 4 letter words is worth. */
+export const POINT_TARGETS: Record<Size, readonly number[]> = {
+  small: [30, 70, 140, 200],
+  medium: [40, 100, 175, 275],
+  large: [60, 130, 230, 350],
+};
 
 /** What the player chose to play. `level` only matters in the target modes. */
 export interface Choice { mode: Mode; level: number; size: Size }
@@ -20,12 +31,16 @@ export const DEFAULT_CHOICE: Choice = { mode: 'points', level: 1, size: 'medium'
 export const hasTarget = (mode: Mode): boolean => mode === 'wordTarget' || mode === 'pointsTarget';
 
 export function target(c: Choice): { words?: number; points?: number } {
-  if (c.mode === 'wordTarget') return { words: WORD_TARGETS[c.level]! };
-  if (c.mode === 'pointsTarget') return { points: POINT_TARGETS[c.level]! };
+  if (c.mode === 'wordTarget') return { words: WORD_TARGETS[c.size][c.level]! };
+  if (c.mode === 'pointsTarget') return { points: POINT_TARGETS[c.size][c.level]! };
   return {};
 }
 
-export const recordKey = (c: Choice): string => (hasTarget(c.mode) ? `${c.mode}.${c.level}.${c.size}` : `${c.mode}.${c.size}`);
+/** Target records go by the target itself, so a time never counts for a target that has since changed. */
+export function recordKey(c: Choice): string {
+  const t = target(c);
+  return [c.mode, t.words ?? t.points, c.size].filter((x) => x !== undefined).join('.');
+}
 
 /** Target modes keep the fastest time, so there lower is better. */
 export const isBetter = (c: Choice, value: number, old: number | null): boolean =>
