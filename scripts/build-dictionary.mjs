@@ -12,6 +12,8 @@ const root = join(import.meta.dirname, '..');
 const LISTS = ['english', 'british', 'british_z', 'american', 'variant_1', 'british_variant_1'];
 const SIZES = [10, 20, 35, 40, 50, 55, 60, 70];
 const EVERYDAY_MAX = 35;
+// American-only and variant spellings are accepted, but never suggested as missed words.
+const EVERYDAY_LISTS = ['english', 'british', 'british_z'];
 
 const list = (name) => readFileSync(join(root, 'data', name), 'utf8')
   .split('\n').filter((l) => !l.startsWith('#')).join(' ').split(/\s+/).filter(Boolean);
@@ -32,7 +34,7 @@ for (const size of SIZES) {
     for (const raw of readFileSync(f, 'latin1').split('\n')) {
       const w = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); // café -> cafe
       // Lower case only: drops proper nouns, apostrophes and hyphens.
-      if (/^[a-z]{2,}$/.test(w) && !everyday.has(w)) everyday.set(w, size <= EVERYDAY_MAX);
+      if (/^[a-z]{2,}$/.test(w)) everyday.set(w, everyday.get(w) || (size <= EVERYDAY_MAX && EVERYDAY_LISTS.includes(l)));
     }
   }
 }

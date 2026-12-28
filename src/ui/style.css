@@ -88,7 +88,8 @@ button.chip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--raise
 #word.repeat { color: #a86a00; }
 #word.unknown { color: #c9343d; }
 
-#stage { flex: 1; width: 100%; min-height: 0; position: relative; }
+#play { flex: 1; width: 100%; min-height: 0; display: flex; flex-direction: column; align-items: center; }
+#stage { flex: 1; width: 100%; min-height: 0; min-width: 0; position: relative; }
 #board { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 
 .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 6px; }
@@ -151,8 +152,63 @@ button.chip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--raise
 .stats div { background: var(--panel); border-radius: 12px; padding: 8px 6px; min-width: 0; }
 .stats dt { font-size: 13px; color: var(--muted); }
 .stats dd { margin: 2px 0 0; font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
-#over-found { max-height: 24dvh; overflow-y: auto; touch-action: pan-y; padding: 2px; }
-.card #over-total { margin: 12px 0 16px; }
+.card #over-total { margin: 14px 0; }
+.card h2 { margin: 16px 0 8px; font-size: 16px; }
+.card .hint { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
+/* Play again stays in reach while the word lists scroll. */
+#over .card { padding-bottom: 0; }
+.foot { position: sticky; bottom: 0; margin: 0 -22px; padding: 10px 22px 22px; background: linear-gradient(rgba(242, 244, 251, 0), #f2f4fb 12px); }
+
+.chips button {
+  margin: -4px -10px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.chips button[aria-pressed='true'] { background: var(--accent-lo); color: #fff; }
+.chips button[aria-pressed='true'] b { color: #fff; }
+.chips button:focus-visible { outline: 3px solid var(--accent-hi); }
+.card .chips { gap: 8px; }
+
+#review { width: min(100% - 24px, 620px); height: 122px; padding-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+#review-words { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; touch-action: pan-x; padding: 4px 2px; }
+#review-words li { flex: none; }
+
+.toggle { display: flex; align-items: center; justify-content: space-between; margin: 0 0 14px; padding: 8px 14px; border-radius: 14px; background: var(--panel); font-weight: 700; cursor: pointer; }
+.toggle input { appearance: none; -webkit-appearance: none; flex: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; background: #c9cfe6; position: relative; cursor: pointer; transition: background 0.2s; }
+.toggle input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(40, 32, 90, 0.3); transition: transform 0.2s; }
+.toggle input:checked { background: var(--accent); }
+.toggle input:checked::after { transform: translateX(20px); }
+.toggle input:focus-visible { outline: 3px solid var(--accent-hi); outline-offset: 2px; }
+
+#countin { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: 130px; font-weight: 900; color: var(--accent-lo); text-shadow: 0 0 14px #fff, 0 0 14px #fff, 0 0 30px #fff; }
+#countin.beat { animation: count 0.75s ease-out; }
+
+.banner {
+  position: absolute;
+  left: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 7px 20px 9px;
+  border-radius: 16px;
+  background: var(--accent-lo);
+  box-shadow: 0 4px 0 var(--accent-edge), 0 14px 30px rgba(91, 77, 232, 0.35);
+  color: #fff;
+  font-weight: 800;
+  font-size: 22px;
+  line-height: 1.2;
+  white-space: nowrap;
+  animation: banner 1.3s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+}
+.banner span + span { font-size: 16px; }
 
 /* Wide, short windows: use the height for the board. */
 @media (max-height: 640px) {
@@ -161,6 +217,23 @@ button.chip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--raise
   #hud { padding-top: 6px; }
 }
 
+/* Wide windows: the words go beside the board, which stays in the middle. */
+@media (min-width: 700px) and (min-aspect-ratio: 5 / 4) {
+  #play { display: grid; grid-template-columns: 1fr minmax(0, min(760px, 58vw)) 1fr; grid-template-rows: 100%; }
+  #stage { grid-column: 2; height: 100%; }
+  #found, #review { grid-column: 3; width: auto; height: auto; max-height: calc(100% - 32px); margin: 16px 20px 16px 8px; align-self: start; }
+  #found { justify-content: flex-start; }
+  #review { justify-self: stretch; }
+  #review-words { flex-wrap: wrap; overflow: auto; touch-action: pan-y; min-height: 0; }
+  #review .primary { flex: none; }
+}
+
+@keyframes count { 0% { transform: scale(1.5); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 75% { opacity: 1; } 100% { transform: scale(0.85); opacity: 0; } }
+@keyframes banner {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+  18%, 78% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -80%) scale(0.95); }
+}
 @keyframes fade { from { opacity: 0; } }
 @keyframes bump { 35% { transform: scale(1.15); } }
 @keyframes beat { 30% { transform: scale(1.1); } }
@@ -170,4 +243,4 @@ button.chip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--raise
   70% { opacity: 1; transform: translate(-50%, -170%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -230%) scale(1); }
 }
-@media (prefers-reduced-motion: reduce) { #clock.low, #word.accepted, .overlay { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #clock.low, #word.accepted, .overlay, .banner, #countin.beat { animation: none; } }

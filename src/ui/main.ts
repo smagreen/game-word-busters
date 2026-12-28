@@ -5,11 +5,18 @@ import { Dictionary } from '../game/dictionary';
 import { Game, type Outcome } from '../game/game';
 import { makeBoard, type Board } from '../game/generate';
 import { makeGrid } from '../game/hex';
+import { missedWords } from '../game/missed';
 import { Tracer } from '../game/path';
 import { solve } from '../game/solver';
-import { clearSpriteCache, draw, FLASH_MS, type Scene } from '../render/draw';
+import { burstDone, makeBurst } from '../render/burst';
+import { animating, clearSpriteCache, draw, FLASH_MS, type Scene } from '../render/draw';
 import { cellAt, cellsAlong, computeLayout } from '../render/layout';
+import {
+  installUnlock, setSoundEnabled, sfxCount, sfxEnd, sfxLetter, sfxMiss, sfxRepeat, sfxSparkle, sfxTick, sfxWord, soundEnabled, unlock,
+} from '../audio/sound';
 import { loadBest, storeBest } from '../state/best';
+import { loadSettings, saveSettings } from '../state/settings';
+import { bannerFor, clearBanner, CountUp, popPoints, showBanner } from './effects';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('board');
@@ -21,10 +28,15 @@ const grid = makeGrid(RADIUS);
 let dict: Dictionary | null = null;
 let game: Game | null = null;
 let best = loadBest();
+const settings = loadSettings();
+setSoundEnabled(settings.sound);
+installUnlock();
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 const tracer = new Tracer(grid);
+let pointer: { id: number; x: number; y: number } | null = null;
 
 const sc: Scene = {
-  layout: computeLayout(1, 1, grid), dpr: 1, tiles: [], hidden: true, over: false,
+  layout: computeLayout(1, 1, grid), dpr: 1, tiles: [], hidden: true, overAt: null, calm: calm.matches, bursts: [],
   path: tracer.path, finger: null, flash: null, now: 0,
 };
 
@@ -38,9 +50,10 @@ function frame(): void {
   sc.now = performance.now();
   sc.path = tracer.path;
   if (sc.flash && sc.now - sc.flash.start > FLASH_MS) sc.flash = null;
+  sc.bursts = sc.bursts.filter((b) => !burstDone(b, sc.now));
   ctx.setTransform(sc.dpr, 0, 0, sc.dpr, 0, 0);
   draw(ctx, sc);
-  if (sc.flash) request();
+  if (animating(sc)) request();
 }
 
 function resize(): void {
@@ -81,21 +94,11 @@ function message(o: Outcome): void {
   window.setTimeout(() => { if (messageUntil === until) { messageUntil = 0; showWord(); } }, 1300);
 }
 
-function popPoints(x: number, y: number, points: number): void {
-  const el = document.createElement('div');
-  el.className = points >= 30 ? 'pop big' : 'pop';
-  el.textContent = `+${points}`;
-  el.style.left = `${x}px`;
-  el.style.top = `${y}px`;
-  el.setAttribute('aria-hidden', 'true');
-  stage.append(el);
-  window.setTimeout(() => el.remove(), 900);
-}
-
 const wordCount = (n: number) => `${n} ${n === 1 ? 'word' : 'words'}`;
 
+const scoreCounter = new CountUp($('score'));
 function hud(): void {
-  $('score').textContent = String(game?.score ?? 0);
+  scoreCounter.set(game?.score ?? 0);
   $('count').textContent = wordCount(game?.found.length ?? 0);
   $('best').textContent = String(best);
   $('best-chip').classList.toggle('beaten', !!game && best > 0 && game.score >= best && game.status !== 'ready');
@@ -112,26 +115,40 @@ function chip(f: { word: string; points: number }): HTMLElement {
 
 function submit(path: number[]): void {
   if (!game) return;
-  const last = sc.layout.centres[path[path.length - 1]!]!;
+  const L = sc.layout;
+  const last = L.centres[path[path.length - 1]!]!;
   const o = game.submit(path);
-  sc.flash = { cells: path, kind: o.kind, start: performance.now() };
+  const now = performance.now();
   message(o);
   if (o.kind === 'accepted') {
-    popPoints(last.x, last.y - sc.layout.side, o.points);
+    sc.flash = null;
+    sc.bursts.push(makeBurst(path, o.word.length, now, calm.matches));
+    popPoints(stage, last.x, last.y - L.side, o.points);
+    // "New best!" is announced once a game, and not for a first ever score.
+    const beaten = !bestBeaten && best > 0 && game.score > best;
     bestBeaten ||= game.score > best;
     if (game.score > best) storeBest(best = game.score); // saved at once, so it can't be lost
+    showBanner(stage, L.cy - L.frame * 0.866 - 20, bannerFor(o.word.length, beaten));
+    sfxWord(o.word.length);
+    if (beaten) sfxSparkle();
+  } else {
+    sc.flash = { cells: path, kind: o.kind, start: now };
+    if (o.kind === 'repeat') sfxRepeat(); else sfxMiss();
   }
   hud();
   request();
 }
 let bestBeaten = false;
 
+let lastSecs = 0;
 function clock(): void {
   if (!game) return;
   const left = game.remaining(performance.now());
   const secs = Math.ceil(left / 1000);
   $('clock').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
   $('clock').classList.toggle('low', game.status === 'playing' && secs <= 10);
+  if (game.status === 'playing' && secs !== lastSecs && secs > 0 && secs <= 10) sfxTick(secs);
+  lastSecs = secs;
   if (game.status === 'playing' && left <= 0) end();
 }
 window.setInterval(clock, 100);
@@ -148,7 +165,9 @@ function install(board: Board): void {
   game = new Game(board, dict!);
   bestBeaten = false;
   tracer.reset();
-  Object.assign(sc, { tiles: board.tiles, hidden: true, over: false, flash: null, finger: null });
+  Object.assign(sc, { tiles: board.tiles, hidden: true, overAt: null, calm: calm.matches, bursts: [], flash: null, finger: null });
+  review(null);
+  clearBanner(stage);
   messageUntil = 0;
   showWord();
   hud();
@@ -159,6 +178,7 @@ function install(board: Board): void {
 const deal = () => install(makeBoard((Math.random() * 2 ** 32) >>> 0, RADIUS, dict!));
 
 function play(): void {
+  stopCountIn();
   game?.start(performance.now());
   sc.hidden = false;
   card(null);
@@ -166,7 +186,36 @@ function play(): void {
   request();
 }
 
+// ---------- 3-2-1 ----------
+
+const COUNT_MS = 750;
+let countTimer = 0;
+function stopCountIn(): void {
+  clearTimeout(countTimer);
+  countTimer = 0;
+  $('countin').hidden = true;
+}
+
+/** Count 3-2-1 over the hidden board, then start the clock (spec §4.3). */
+function countIn(n = 3): void {
+  card(null);
+  if (n === 0) { sfxCount(true); return play(); }
+  const el = $('countin');
+  el.hidden = false;
+  el.textContent = String(n);
+  el.classList.remove('beat');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('beat');
+  sfxCount(false);
+  countTimer = window.setTimeout(() => countIn(n - 1), COUNT_MS);
+}
+
 function pause(): void {
+  if (countTimer) { // left during the 3-2-1: nothing has been seen yet, so start again
+    stopCountIn();
+    card('start');
+    return;
+  }
   if (game?.status !== 'playing') return;
   game.pause(performance.now());
   // The clock may have run out while the page was too busy to notice.
@@ -185,7 +234,9 @@ function end(): void {
   sc.finger = null;
   if (path) submit(path);
   game.finish();
-  sc.over = true;
+  sc.overAt = performance.now();
+  pointer = null;
+  sfxEnd();
   const { found, score } = game;
   const longest = found.reduce((a, f) => (f.word.length > a.length ? f.word : a), '');
   const top = found.reduce((a, f) => (f.points > a.points ? f : a), { word: '', points: 0 });
@@ -197,21 +248,76 @@ function end(): void {
   $('over-longest').textContent = longest || '–';
   $('over-top').textContent = top.word ? `${top.word} ${top.points}` : '–';
   $('over-total').textContent = `This board held ${everyday} everyday words.`;
-  $('over-found').replaceChildren(...[...found].sort((a, b) => b.points - a.points || a.word.localeCompare(b.word)).map(chip));
+  const missed = missedWords(game.board.words, found.map((f) => f.word));
+  $('missed-part').hidden = missed.length === 0;
+  $('found-part').hidden = found.length === 0;
+  $('over-missed').replaceChildren(...missed.map(pathChip));
+  $('review-words').replaceChildren(...missed.map(pathChip));
+  $('over-found').replaceChildren(...[...found].sort((a, b) => b.points - a.points || a.word.localeCompare(b.word)).map(pathChip));
   request();
-  window.setTimeout(() => { if (game?.status === 'over') card('over'); }, 700);
+  window.setTimeout(() => { if (game?.status === 'over') card('over'); $('over').querySelector('.card')!.scrollTop = 0; }, 1000);
 }
 
-$('start-btn').addEventListener('click', play);
+// ---------- seeing a word on the board after the game (spec §4.4) ----------
+
+function pathChip(f: { word: string; points: number }): HTMLElement {
+  const li = document.createElement('li');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.word = f.word;
+  b.append(...chip(f).childNodes);
+  b.addEventListener('click', () => review(f.word));
+  li.append(b);
+  return li;
+}
+
+/** Show a word's path on the board, or null to stop. */
+function review(word: string | null): void {
+  const s = word === null ? undefined : game?.board.words.get(word);
+  $('review').hidden = !s;
+  $('found').hidden = !!s;
+  if (!s) return;
+  card(null);
+  tracer.path = [...s.path];
+  showWord();
+  for (const b of document.querySelectorAll<HTMLElement>('#review-words button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.word === word));
+    if (b.dataset.word === word) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  request();
+}
+$('review-back').addEventListener('click', () => {
+  review(null);
+  tracer.reset();
+  showWord();
+  card('over');
+  request();
+});
+
+// ---------- buttons ----------
+
+const soundBoxes = document.querySelectorAll<HTMLInputElement>('.sound-box');
+for (const box of soundBoxes) {
+  box.checked = settings.sound;
+  box.addEventListener('change', () => {
+    settings.sound = box.checked;
+    for (const other of soundBoxes) other.checked = box.checked;
+    setSoundEnabled(box.checked);
+    saveSettings(settings);
+    unlock();
+    if (box.checked) sfxLetter(3);
+  });
+}
+
+$('start-btn').addEventListener('click', () => countIn());
 $('resume-btn').addEventListener('click', play);
-$('again-btn').addEventListener('click', () => { deal(); play(); });
+$('again-btn').addEventListener('click', () => { deal(); countIn(); });
 $('pause-btn').addEventListener('click', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 window.addEventListener('pagehide', pause);
 
 // ---------- tracing ----------
 
-let pointer: { id: number; x: number; y: number } | null = null;
 function point(e: PointerEvent) {
   const r = canvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -223,7 +329,9 @@ canvas.addEventListener('pointerdown', (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointer (tests) */ }
   const p = point(e);
   pointer = { id: e.pointerId, ...p };
+  const before = tracer.path.length;
   tracer.press(cellAt(sc.layout, p.x, p.y));
+  if (tracer.path.length && tracer.path.length !== before) sfxLetter(tracer.path.length);
   showWord();
   request();
 });
@@ -237,7 +345,7 @@ canvas.addEventListener('pointermove', (e) => {
   pointer.x = p.x;
   pointer.y = p.y;
   sc.finger = tracer.active ? p : null;
-  if (changed) showWord();
+  if (changed) { showWord(); sfxLetter(tracer.path.length); }
   request();
 });
 
@@ -282,7 +390,7 @@ if (import.meta.env.MODE !== 'production') {
   (window as unknown as Record<string, unknown>).__wordbusters = {
     state: () => ({
       status: game?.status ?? 'loading', score: game?.score ?? 0, found: game?.found.map((f) => f.word) ?? [],
-      path: [...tracer.path], word: $('word').textContent, clock: $('clock').textContent, best,
+      path: [...tracer.path], sound: soundEnabled(), bursts: sc.bursts.length, word: $('word').textContent, clock: $('clock').textContent, best,
       left: game?.remaining(performance.now()) ?? 0, hidden: sc.hidden, everyday: game ? [...game.board.words.values()].filter((s) => s.everyday).length : 0,
     }),
     /** Put known letters on the board; any not given are z. */

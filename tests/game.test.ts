@@ -4,9 +4,12 @@ import { ACCEPTED, Dictionary, EVERYDAY, NOT_WORD } from '../src/game/dictionary
 import { Game, GAME_MS } from '../src/game/game';
 import { makeBoard, NEEDS, vowelShare } from '../src/game/generate';
 import { makeGrid } from '../src/game/hex';
+import { missedWords } from '../src/game/missed';
 import { Tracer } from '../src/game/path';
 import { tileValue, wordScore } from '../src/game/scoring';
 import { solve } from '../src/game/solver';
+import { burstDone, burstTile, makeBurst } from '../src/render/burst';
+import { bannerFor } from '../src/ui/effects';
 import { cellAt, cellsAlong, computeLayout } from '../src/render/layout';
 
 const text = readFileSync('src/data/words.txt', 'utf8');
@@ -41,6 +44,11 @@ describe('dictionary', () => {
   });
   it('takes British and American spellings, and modern words', () => {
     for (const w of ['colour', 'color', 'realise', 'realize', 'tyre', 'grey', 'gray', 'cafe', 'wifi', 'app', 'qi', 'za']) expect(dict.has(w), w).toBe(true);
+  });
+  it('suggests British or shared spellings, not American-only ones', () => {
+    const kind = (w: string) => dict.kindAt(dict.walk(0, w));
+    for (const w of ['colour', 'moulding', 'centre', 'house']) expect(kind(w), w).toBe(EVERYDAY);
+    for (const w of ['color', 'molding', 'center']) expect(kind(w), w).toBe(ACCEPTED);
   });
   it('leaves out slurs but not innocent words that look alike', () => {
     for (const w of ['faggot', 'retard', 'spastic', 'shitty']) expect(dict.has(w), w).toBe(false);
@@ -170,5 +178,36 @@ describe('layout', () => {
     // Along the seam between two rows, only near-middles count.
     const y = a.y - L.side * 0.75;
     expect(cellsAlong(L, a.x, y, b.x, y)).toEqual([]);
+  });
+});
+
+describe('missed words', () => {
+  const words = new Map(['at', 'house', 'cat', 'xebec'].map((word) => [word, { word, everyday: word !== 'xebec', path: [] }]));
+  it('lists the best everyday words not found, highest first', () => {
+    expect(missedWords(words, ['cat'])).toEqual([{ word: 'house', points: 16 }, { word: 'at', points: 2 }]);
+    expect(missedWords(words, [], 1).map((m) => m.word)).toEqual(['house']);
+  });
+});
+
+describe('bursts', () => {
+  it('swells, breaks and springs back along the word, then ends', () => {
+    const b = makeBurst([5, 6, 7], 3, 1000, false);
+    expect(burstTile(b, 5, 1080)).toMatchObject({ lit: true });
+    expect(burstTile(b, 5, 1120)!.scale).toBe(0);
+    expect(burstTile(b, 7, 1120)!.lit).toBe(true); // the ripple hasn't reached the last tile
+    expect(burstTile(b, 5, 1600)).toBeNull();
+    expect(burstTile(b, 9, 1080)).toBeNull();
+    for (let ms = 0; ms < 600; ms += 5) expect(burstTile(b, 6, 1000 + ms)?.scale ?? 1).toBeGreaterThanOrEqual(0);
+    expect([burstDone(b, 1500), burstDone(b, 2000)]).toEqual([false, true]);
+  });
+  it('is bigger for longer words, and has no fragments with reduced motion', () => {
+    const per = (n: number) => makeBurst([0], n, 0, false).fragments.length;
+    expect(per(3)).toBeLessThan(per(5));
+    expect(per(5)).toBeLessThan(per(7));
+    expect(makeBurst([0, 1], 7, 0, true).fragments).toEqual([]);
+  });
+  it('gives banners from five letters up', () => {
+    expect([4, 5, 6, 7, 8].map((n) => bannerFor(n, false)[0])).toEqual([undefined, 'Great!', 'Brilliant!', 'Amazing!', 'Word Buster!']);
+    expect(bannerFor(3, true)).toEqual(['New best!']);
   });
 });

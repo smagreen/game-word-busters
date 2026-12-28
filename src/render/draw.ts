@@ -2,16 +2,17 @@
 // Each look of tile is drawn once per size to an offscreen canvas, then stamped.
 
 import { tileValue } from '../game/scoring';
+import { burstTile, fragmentAt, type Burst } from './burst';
 import type { Layout } from './layout';
 
 export const TILE = '#f7f8ff';
 const TILE_INK = '#2b2a4c';
 export const PICKED = '#6a5cff';
-const GOOD = '#22b573', REPEAT = '#ffb21f', BAD = '#f2545b', GREY = '#c3c8da';
+const REPEAT = '#ffb21f', BAD = '#f2545b', GREY = '#c3c8da';
 
-export type FlashKind = 'accepted' | 'repeat' | 'unknown';
+export type FlashKind = 'repeat' | 'unknown';
 export const FLASH_MS = 420;
-const FLASH_COLOURS: Record<FlashKind, string> = { accepted: GOOD, repeat: REPEAT, unknown: BAD };
+const FLASH_COLOURS: Record<FlashKind, string> = { repeat: REPEAT, unknown: BAD };
 
 export interface Scene {
   layout: Layout;
@@ -19,7 +20,11 @@ export interface Scene {
   tiles: string[];
   /** Letters are shown only while playing or at the end, never when paused. */
   hidden: boolean;
-  over: boolean;
+  /** When time ran out: the board greys in a wave from the top. */
+  overAt: number | null;
+  /** The player asked for less movement. */
+  calm: boolean;
+  bursts: Burst[];
   path: number[];
   /** The finger, so the joining line can follow it. */
   finger: { x: number; y: number } | null;
@@ -132,6 +137,18 @@ function drawBoard(g: CanvasRenderingContext2D, sc: Scene): void {
   for (const c of centres) { hexPath(g, c.x, c.y, side * 0.95, side * 0.2); g.fill(); }
 }
 
+const WAVE_MS = 450, GREY_MS = 250;
+/** How far a tile has gone grey since time ran out, 0 to 1. */
+function greyed(sc: Scene, i: number): number {
+  const { cy, well, centres } = sc.layout;
+  const down = (centres[i]!.y - cy + well) / (2 * well);
+  return Math.min(1, Math.max(0, (sc.now - sc.overAt! - down * WAVE_MS) / GREY_MS));
+}
+
+/** Is anything still moving? */
+export const animating = (sc: Scene): boolean =>
+  sc.flash !== null || sc.bursts.length > 0 || (sc.overAt !== null && sc.now - sc.overAt < WAVE_MS + GREY_MS);
+
 export function draw(g: CanvasRenderingContext2D, sc: Scene): void {
   const { width, height, side, centres } = sc.layout;
   g.clearRect(0, 0, width, height);
@@ -141,25 +158,32 @@ export function draw(g: CanvasRenderingContext2D, sc: Scene): void {
   const age = sc.flash ? (sc.now - sc.flash.start) / FLASH_MS : 1;
   const flash = sc.flash && age < 1 ? sc.flash : null;
   const flashed = new Set(flash?.cells);
-  const shake = flash?.kind === 'unknown' ? Math.sin(age * Math.PI * 6) * side * 0.09 * (1 - age) : 0;
-  const pop = flash?.kind === 'accepted' ? Math.sin(Math.min(1, age * 1.6) * Math.PI) * 0.13 : 0;
+  const shake = flash?.kind === 'unknown' && !sc.calm ? Math.sin(age * Math.PI * 6) * side * 0.09 * (1 - age) : 0;
 
-  const place = (i: number) => {
-    const on = picked.has(i), lit = !on && flashed.has(i);
-    return { on, lit, x: centres[i]!.x + (lit ? shake : 0), y: centres[i]!.y - (on ? side * 0.08 : 0), k: on ? 1.05 : lit ? 1 + pop : 1 };
-  };
+  const looks = centres.map((c, i) => {
+    if (picked.has(i)) return { x: c.x, y: c.y - side * 0.08, k: 1.05, colour: PICKED, alpha: 1, light: true };
+    let burst = null, colour = '';
+    for (const b of sc.bursts) { const t = burstTile(b, i, sc.now); if (t) { burst = t; colour = b.colour; } }
+    if (burst) return { x: c.x, y: c.y, k: sc.calm ? 1 : burst.scale, colour: burst.lit ? colour : '', alpha: 1, light: burst.lit };
+    if (flashed.has(i)) return { x: c.x + shake, y: c.y, k: 1, colour: FLASH_COLOURS[flash!.kind], alpha: age < 0.5 ? 1 : 2 - 2 * age, light: age < 0.6 };
+    return { x: c.x, y: c.y, k: 1, colour: '', alpha: 0, light: false };
+  });
   const stamp = (i: number, colour: string, alpha = 1) => {
-    const p = place(i);
-    const s = tileSprite(colour, side, sc.dpr, p.on);
+    const p = looks[i]!;
+    if (p.k <= 0 || alpha <= 0) return;
+    const s = tileSprite(colour, side, sc.dpr, picked.has(i));
     const h = s.half * p.k;
     g.globalAlpha = alpha;
     g.drawImage(s.canvas, p.x - h, p.y - h, 2 * h, 2 * h);
     g.globalAlpha = 1;
   };
-  const rest = sc.over ? GREY : TILE;
-  // Resting tiles first, so lifted and popping ones sit on top of them.
-  centres.forEach((_, i) => { if (!picked.has(i)) stamp(i, rest); });
-  for (const i of flashed) if (!picked.has(i)) stamp(i, FLASH_COLOURS[flash!.kind], age < 0.5 ? 1 : 2 - 2 * age);
+  // Resting tiles first, so lifted and bursting ones sit on top of them.
+  looks.forEach((p, i) => {
+    if (picked.has(i)) return;
+    if (p.colour === '' || p.alpha < 1) stamp(i, TILE);
+    if (sc.overAt !== null) stamp(i, GREY, greyed(sc, i));
+  });
+  looks.forEach((p, i) => { if (p.colour && !picked.has(i)) stamp(i, p.colour, p.alpha); });
   for (const i of picked) stamp(i, PICKED);
 
   if (sc.hidden) return;
@@ -169,7 +193,7 @@ export function draw(g: CanvasRenderingContext2D, sc: Scene): void {
     g.lineWidth = side * 0.26;
     g.lineCap = g.lineJoin = 'round';
     g.beginPath();
-    sc.path.forEach((i, k) => { const p = place(i); if (k) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); });
+    sc.path.forEach((i, k) => { const p = looks[i]!; if (k) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); });
     if (sc.finger) g.lineTo(sc.finger.x, sc.finger.y);
     g.stroke();
   }
@@ -177,14 +201,30 @@ export function draw(g: CanvasRenderingContext2D, sc: Scene): void {
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
   sc.tiles.forEach((tile, i) => {
-    const p = place(i);
-    const light = p.on || (p.lit && age < 0.6);
-    g.fillStyle = light ? '#ffffff' : TILE_INK;
+    const p = looks[i]!;
+    if (p.k <= 0) return;
+    g.fillStyle = p.light ? '#ffffff' : TILE_INK;
     g.font = `800 ${side * (tile.length > 1 ? 0.68 : 0.86) * p.k}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
-    g.fillText(tile.length > 1 ? 'Qu' : tile.toUpperCase(), p.x, p.y + side * 0.22);
-    g.font = `700 ${side * 0.3}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
+    g.fillText(tile.length > 1 ? 'Qu' : tile.toUpperCase(), p.x, p.y + side * 0.22 * p.k);
+    g.font = `700 ${side * 0.3 * p.k}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
     g.globalAlpha = 0.65;
-    g.fillText(String(tileValue(tile)), p.x, p.y + side * 0.66);
+    g.fillText(String(tileValue(tile)), p.x, p.y + side * 0.66 * p.k);
     g.globalAlpha = 1;
   });
+
+  for (const b of sc.bursts) {
+    g.fillStyle = b.colour;
+    for (const f of b.fragments) {
+      const at = fragmentAt(b, f, sc.now);
+      if (!at) continue;
+      const c = centres[f.cell]!;
+      g.save();
+      g.globalAlpha = at.alpha;
+      g.translate(c.x + at.x * side, c.y + at.y * side);
+      g.rotate(at.rot);
+      hexPath(g, 0, 0, f.size * side, f.size * side * 0.2);
+      g.fill();
+      g.restore();
+    }
+  }
 }

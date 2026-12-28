@@ -26,7 +26,7 @@ await Promise.all([['chromium', chromium, {}], ['firefox', firefox, {}], ['iphon
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(SITE);
     await page.getByRole('button', { name: 'Start' }).click({ timeout: 15000 });
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(4000); // the 3-2-1, then a second or so of play
     const clock = await page.locator('#clock').textContent();
     check(name, errors.length === 0 && /^2:5\d$/.test(clock), `clock ${clock} ${errors.join('; ')}`);
   } finally { await browser.close(); }

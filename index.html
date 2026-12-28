@@ -17,8 +17,17 @@
     </header>
     <p id="tally"><span id="score">0</span> pts · <span id="count">0 words</span></p>
     <div id="word" role="status"></div>
-    <main id="stage"><canvas id="board" aria-label="Word Busters board"></canvas></main>
-    <ul id="found" class="chips" aria-label="Words found"></ul>
+    <div id="play">
+      <main id="stage">
+        <canvas id="board" aria-label="Word Busters board"></canvas>
+        <div id="countin" aria-live="assertive" hidden></div>
+      </main>
+      <ul id="found" class="chips" aria-label="Words found"></ul>
+      <div id="review" hidden>
+        <ul id="review-words" class="chips" aria-label="Words you missed"></ul>
+        <button id="review-back" type="button" class="primary">Back to results</button>
+      </div>
+    </div>
 
     <div id="start" class="overlay">
       <div class="card" role="dialog" aria-labelledby="start-title">
@@ -29,6 +38,7 @@
           <li>Or <b>tap</b> the letters one by one, then tap the last one again.</li>
           <li>Use each letter once per word. Longer words score much more.</li>
         </ul>
+        <label class="toggle"><span>Sound</span><input class="sound-box" type="checkbox" role="switch" /></label>
         <button id="start-btn" type="button" class="primary" disabled>Loading words…</button>
         <div id="load-error" hidden>
           <p>The word list couldn't be loaded. Check your connection.</p>
@@ -42,6 +52,7 @@
       <div class="card" role="dialog" aria-labelledby="paused-title">
         <h1 id="paused-title">Paused</h1>
         <p>The clock has stopped and the letters are hidden.</p>
+        <label class="toggle"><span>Sound</span><input class="sound-box" type="checkbox" role="switch" /></label>
         <button id="resume-btn" type="button" class="primary">Carry on</button>
       </div>
     </div>
@@ -57,9 +68,17 @@
           <div><dt>Longest</dt><dd id="over-longest">–</dd></div>
           <div><dt>Top word</dt><dd id="over-top">–</dd></div>
         </dl>
-        <ul id="over-found" class="chips"></ul>
+        <section id="missed-part">
+          <h2>Best words you missed</h2>
+          <p class="hint">Tap a word to see it on the board.</p>
+          <ul id="over-missed" class="chips"></ul>
+        </section>
+        <section id="found-part">
+          <h2>Words you found</h2>
+          <ul id="over-found" class="chips"></ul>
+        </section>
         <p id="over-total" class="small"></p>
-        <button id="again-btn" type="button" class="primary">Play again</button>
+        <div class="foot"><button id="again-btn" type="button" class="primary">Play again</button></div>
       </div>
     </div>
 
