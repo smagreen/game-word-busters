@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.vite/
+.superpowers/
+.DS_Store
+*.log
+.env
+.env.*
+.worktrees/
+dist-test/
+test-results/
+
+# Claude Code per-machine settings
+.claude/settings.local.json
+
