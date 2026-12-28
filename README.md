@@ -11,6 +11,7 @@ npm test           # unit tests (Vitest)
 npm run e2e        # browser tests (Playwright: Chromium, Firefox, iPhone and iPad WebKit)
 npm run build      # typecheck + production build into dist/
 npm run deploy     # build and publish to https://wordbusters.aws-playground.net
+node scripts/check-live.mjs   # check the live site in three browsers
 ```
 
 ## Dictionary
