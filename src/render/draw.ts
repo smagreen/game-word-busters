@@ -4,11 +4,9 @@
 import { tileValue } from '../game/scoring';
 import { burstTile, fragmentAt, type Burst } from './burst';
 import { corners, type Layout } from './layout';
+import { colours } from './themes';
 
-export const TILE = '#f7f8ff';
-const TILE_INK = '#2b2a4c';
-export const PICKED = '#6a5cff';
-const REPEAT = '#ffb21f', BAD = '#f2545b', GREY = '#c3c8da';
+const REPEAT = '#ffb21f', BAD = '#f2545b';
 
 export type FlashKind = 'repeat' | 'unknown';
 export const FLASH_MS = 420;
@@ -76,7 +74,7 @@ function tileSprite(colour: string, side: number, dpr: number, lifted: boolean):
   const s = side * 0.95, r = side * 0.2;
 
   g.save();
-  g.shadowColor = lifted ? 'rgba(40, 32, 90, 0.42)' : 'rgba(40, 32, 90, 0.3)';
+  g.shadowColor = `rgba(${colours().shadow}, ${lifted ? 0.42 : 0.3})`;
   g.shadowBlur = side * (lifted ? 0.35 : 0.14) * dpr;
   g.shadowOffsetX = side * 0.04 * dpr;
   g.shadowOffsetY = side * (lifted ? 0.2 : 0.08) * dpr;
@@ -87,7 +85,8 @@ function tileSprite(colour: string, side: number, dpr: number, lifted: boolean):
 
   // Bevelled rim, lit from the top left.
   const rim = g.createLinearGradient(-s * 0.7, -s * 0.8, s * 0.7, s * 0.8);
-  rim.addColorStop(0, shade(colour, 0.6));
+  const shine = colour === colours().tile ? colours().gloss : 1;
+  rim.addColorStop(0, shade(colour, 0.6 * shine));
   rim.addColorStop(0.45, shade(colour, -0.06));
   rim.addColorStop(1, shade(colour, -0.3));
   g.fillStyle = rim;
@@ -96,7 +95,7 @@ function tileSprite(colour: string, side: number, dpr: number, lifted: boolean):
 
   // Gently domed top, with a gloss near the top left.
   const face = g.createLinearGradient(0, -s, 0, s);
-  face.addColorStop(0, shade(colour, 0.3));
+  face.addColorStop(0, shade(colour, 0.3 * shine));
   face.addColorStop(0.55, colour);
   face.addColorStop(1, shade(colour, -0.08));
   g.fillStyle = face;
@@ -105,8 +104,8 @@ function tileSprite(colour: string, side: number, dpr: number, lifted: boolean):
   g.save();
   g.clip();
   const gloss = g.createRadialGradient(-s * 0.3, -s * 0.5, 0, -s * 0.3, -s * 0.5, s);
-  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
-  gloss.addColorStop(0.5, 'rgba(255, 255, 255, 0.1)');
+  gloss.addColorStop(0, `rgba(255, 255, 255, ${0.55 * shine})`);
+  gloss.addColorStop(0.5, `rgba(255, 255, 255, ${0.1 * shine})`);
   gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
   g.fillStyle = gloss;
   g.fillRect(-s, -s, 2 * s, 2 * s);
@@ -119,25 +118,26 @@ function tileSprite(colour: string, side: number, dpr: number, lifted: boolean):
 
 function drawBoard(g: CanvasRenderingContext2D, sc: Scene): void {
   const { cx, cy, frame, well, side, centres } = sc.layout;
+  const col = colours();
   g.save();
-  g.shadowColor = 'rgba(60, 55, 130, 0.22)';
+  g.shadowColor = col.frameShadow;
   g.shadowBlur = side * 0.5 * sc.dpr;
   g.shadowOffsetY = side * 0.15 * sc.dpr;
   const top = g.createLinearGradient(0, cy - frame.flat, 0, cy + frame.flat);
-  top.addColorStop(0, '#ffffff');
-  top.addColorStop(1, '#e6e9f7');
+  top.addColorStop(0, col.frameTop);
+  top.addColorStop(1, col.frameBottom);
   g.fillStyle = top;
   roundPath(g, corners(frame, cx, cy), side * 0.8);
   g.fill();
   g.restore();
   const sunk = g.createLinearGradient(0, cy - well.flat, 0, cy + well.flat);
-  sunk.addColorStop(0, '#aab3d6');
-  sunk.addColorStop(0.25, '#bcc4e2');
-  sunk.addColorStop(1, '#cbd2ea');
+  sunk.addColorStop(0, col.wellTop);
+  sunk.addColorStop(0.25, col.wellMid);
+  sunk.addColorStop(1, col.wellBottom);
   g.fillStyle = sunk;
   roundPath(g, corners(well, cx, cy), side * 0.6);
   g.fill();
-  g.fillStyle = 'rgba(55, 65, 120, 0.12)';
+  g.fillStyle = col.hollow;
   for (const c of centres) { hexPath(g, c.x, c.y, side * 0.95, side * 0.2); g.fill(); }
 }
 
@@ -157,6 +157,7 @@ export function draw(g: CanvasRenderingContext2D, sc: Scene): void {
   const { width, height, side, centres } = sc.layout;
   g.clearRect(0, 0, width, height);
   drawBoard(g, sc);
+  const { tile: TILE, ink: TILE_INK, picked: PICKED, grey: GREY } = colours();
 
   const picked = new Set(sc.path);
   const age = sc.flash ? (sc.now - sc.flash.start) / FLASH_MS : 1;

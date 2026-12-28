@@ -1,25 +1,30 @@
 // Wires the game to the page: loading, tracing words, the clock, and the cards.
 
 import wordsUrl from '../data/words.txt?url';
+import { dayKey, dayLabel, daySeed } from '../game/daily';
 import { Dictionary } from '../game/dictionary';
 import { Game, GAME_MS, type Outcome } from '../game/game';
 import { makeBoard, type Board } from '../game/generate';
 import { makeGrid, type Size } from '../game/hex';
-import { hasTarget, isBetter, LEVELS, POINT_TARGETS, target, WORD_TARGETS, type Choice, type Mode } from '../game/modes';
+import { hasTarget, isBetter, isTimed, LEVELS, POINT_TARGETS, target, WORD_TARGETS, type Choice, type Mode } from '../game/modes';
 import { missedWords } from '../game/missed';
 import { Tracer } from '../game/path';
+import { summarise, type Gain } from '../game/progress';
 import { solve } from '../game/solver';
 import { burstDone, makeBurst } from '../render/burst';
 import { animating, clearSpriteCache, draw, FLASH_MS, type Scene } from '../render/draw';
 import { cellAt, cellsAlong, computeLayout } from '../render/layout';
+import { THEMES, useTheme } from '../render/themes';
 import {
-  installUnlock, setSoundEnabled, sfxCount, sfxEnd, sfxLetter, sfxMiss, sfxRepeat, sfxSparkle, sfxTick, sfxWin, sfxWord, soundEnabled, unlock,
+  installUnlock, setSoundEnabled, sfxCount, sfxEnd, sfxLetter, sfxLevel, sfxMiss, sfxRepeat, sfxSparkle, sfxTick, sfxWin, sfxWord, soundEnabled, unlock,
 } from '../audio/sound';
-import { recordFinished } from '../state/history';
+import { loadDaily, saveDaily } from '../state/daily';
+import { award, loadProgress } from '../state/progress';
 import { loadRecord, storeRecord } from '../state/records';
-import { clearGame, loadGame, saveGame } from '../state/save';
+import { canPark, clearGame, loadGame, park, parked, saveGame, unpark, type Saved } from '../state/save';
 import { loadSettings, saveSettings } from '../state/settings';
 import { bannerFor, clearBanner, CountUp, popPoints, showBanner } from './effects';
+import { gainText, levelledUp, showBadges, showGain, showLevel } from './progress-view';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('board');
@@ -29,7 +34,11 @@ const stage = $('stage');
 let dict: Dictionary | null = null;
 let game: Game | null = null;
 const settings = loadSettings();
-let grid = makeGrid(settings.choice.size);
+/** The game chosen in the menu. The daily is always on the Medium board, whatever size is picked for the others. */
+const chosen = (): Choice => (settings.choice.mode === 'daily' ? { ...settings.choice, size: 'medium' } : { ...settings.choice });
+let grid = makeGrid(chosen().size);
+/** The date of the daily on screen; null in the other games. */
+let day: string | null = null;
 /** The record for the game being played: a score, a number of words, or a time in ms. */
 let best: number | null = null;
 setSoundEnabled(settings.sound);
@@ -100,7 +109,8 @@ function message(o: Outcome): void {
 const gameName = (c: Choice) => {
   const size = c.size[0]!.toUpperCase() + c.size.slice(1);
   const goal = target(c);
-  const what = goal.words ? `${LEVELS[c.level]}: ${goal.words} words` : goal.points ? `${LEVELS[c.level]}: ${goal.points} points` : c.mode === 'words' ? 'Most words' : 'Most points';
+  if (c.mode === 'daily') return `Daily challenge · ${dayLabel(day ?? dayKey())}`;
+  const what = c.mode === 'relax' ? 'Relax' : goal.words ? `${LEVELS[c.level]}: ${goal.words} words` : goal.points ? `${LEVELS[c.level]}: ${goal.points} points` : c.mode === 'words' ? 'Most words' : 'Most points';
   return `${what} · ${size}`;
 };
 const wordCount = (n: number) => `${n} ${n === 1 ? 'word' : 'words'}`;
@@ -122,6 +132,9 @@ function hud(): void {
   scoreCounter.set(game.score);
   $('score-goal').textContent = goal.points ? ` / ${goal.points}` : '';
   $('count').textContent = goal.words ? `${game.found.length} / ${goal.words} words` : wordCount(game.found.length);
+  const relax = !isTimed(game.choice.mode);
+  $('best-chip').hidden = relax;
+  $('finish-btn').hidden = !relax;
   $('best').textContent = showValue(game.choice, best);
   $('best-chip').title = hasTarget(game.choice.mode) ? 'Fastest time' : game.choice.mode === 'words' ? 'Most words' : 'Best score';
   $('best-chip').classList.toggle('beaten', bestBeaten);
@@ -170,15 +183,19 @@ function submit(path: number[], last = false): void {
 }
 let bestBeaten = false;
 
+const snapshot = (g: Game): Saved => ({
+  choice: g.choice, tiles: g.board.tiles, words: g.found.map((f) => f.word), left: g.remaining(performance.now()), beaten: bestBeaten, ...(day ? { day } : {}),
+});
 /** Keep the game in progress, so closing the app loses nothing (spec §10). */
 function save(): void {
-  if (game?.status !== 'playing' && game?.status !== 'paused') return;
-  saveGame({ choice: game.choice, tiles: game.board.tiles, words: game.found.map((f) => f.word), left: game.remaining(performance.now()), beaten: bestBeaten });
+  if (game?.status === 'playing' || game?.status === 'paused') saveGame(snapshot(game));
 }
 
 let lastSecs = 0;
 function clock(): void {
   if (!game) return;
+  $('clock').classList.toggle('relax', !isTimed(game.choice.mode));
+  if (!isTimed(game.choice.mode)) { $('clock').textContent = 'Relax'; return; }
   const left = game.remaining(performance.now());
   const secs = Math.ceil(left / 1000);
   $('clock').textContent = time(left);
@@ -192,11 +209,11 @@ window.setInterval(clock, 100);
 
 // ---------- cards ----------
 
-const cards = ['start', 'howto', 'paused', 'confirm', 'over'] as const;
+const cards = ['start', 'howto', 'settings', 'badges', 'paused', 'confirm', 'over'] as const;
 type CardId = (typeof cards)[number];
 function card(id: CardId | null): void {
   for (const c of cards) $(c).hidden = c !== id;
-  if (id) ($(id).querySelector('.primary') as HTMLElement).focus({ preventScroll: true });
+  if (id) ($(id).querySelector('.primary:not([hidden])') as HTMLElement | null)?.focus({ preventScroll: true });
 }
 
 let toastTimer = 0;
@@ -208,7 +225,8 @@ function toast(text: string): void {
 }
 
 /** Put a game on screen, with its letters hidden until play starts. */
-function install(board: Board, choice: Choice): void {
+function install(board: Board, choice: Choice, date: string | null = null): void {
+  day = date;
   if (board.grid !== grid) {
     grid = board.grid;
     tracer = new Tracer(grid);
@@ -229,9 +247,26 @@ function install(board: Board, choice: Choice): void {
   request();
 }
 
-const deal = () => install(makeBoard((Math.random() * 2 ** 32) >>> 0, settings.choice, dict!), settings.choice);
+/** Deal the chosen game. The daily's board comes from the date. */
+function deal(): void {
+  const c = chosen();
+  const date = c.mode === 'daily' ? dayKey() : null;
+  install(makeBoard(date ? daySeed(date) : (Math.random() * 2 ** 32) >>> 0, c, dict!), c, date);
+}
 
-/** Carry on the saved game, if there is one. It opens paused. */
+/** Put a saved game on screen, paused. */
+function reopen(s: Saved): void {
+  const g = makeGrid(s.choice.size);
+  // The daily's own size mustn't replace the one picked for the other games.
+  settings.choice = s.choice.mode === 'daily' ? { ...settings.choice, mode: 'daily' } : { ...s.choice };
+  install({ grid: g, tiles: s.tiles, words: solve(g, s.tiles, dict!) }, s.choice, s.day ?? null);
+  game!.restore(s.words, s.left);
+  bestBeaten = s.beaten;
+  hud();
+  clock();
+}
+
+/** Carry on the game that was open when the app closed, if there was one. It opens paused. */
 function resumeSaved(): boolean {
   const s = loadGame();
   if (s === null) return false;
@@ -240,17 +275,30 @@ function resumeSaved(): boolean {
     toast("Your last game couldn't be loaded. Your records are safe.");
     return false;
   }
-  const g = makeGrid(s.choice.size);
-  settings.choice = { ...s.choice };
-  install({ grid: g, tiles: s.tiles, words: solve(g, s.tiles, dict!) }, s.choice);
-  game!.restore(s.words, s.left);
-  bestBeaten = s.beaten;
-  hud();
-  clock();
-  $('paused-game').textContent = gameName(s.choice);
-  card('paused');
+  if (closedDaily(s)) { clearGame(); return false; }
+  reopen(s);
+  showPaused();
   return true;
 }
+
+/** A daily left unfinished when its day ended is closed. It keeps its points, but not the bonus. */
+function closedDaily(s: Saved): boolean {
+  if (s.day === undefined || s.day === dayKey()) return false;
+  if (s.words.length) award(summarise(s.choice, s.words, { at: Date.now(), won: false, day: s.day, full: false }));
+  toast(`The daily for ${dayLabel(s.day)} has closed. Its points still count.`);
+  return true;
+}
+
+/** The parked game for the choice in the menu, if it can still be played. */
+function waiting(): Saved | null {
+  const s = parked(chosen());
+  if (!s || !closedDaily(s)) return s;
+  unpark(s.choice);
+  return null;
+}
+
+/** Today's daily result, if it has been played. */
+const dailyDone = () => { const r = loadDaily(); return chosen().mode === 'daily' && r?.day === dayKey() ? r : null; };
 
 // ---------- the menu ----------
 
@@ -259,6 +307,8 @@ const MODE_NOTES: Record<Mode, string> = {
   words: 'Find as many words as you can in 3 minutes.',
   wordTarget: 'Find enough words before the 3 minutes run out.',
   pointsTarget: 'Score enough points before the 3 minutes run out.',
+  relax: "No clock. Finish when you like, and see every word you didn't find.",
+  daily: 'The same 24 letters for everyone today. 3 minutes, one attempt.',
 };
 
 function radios(id: string, options: { value: string | number; label: string; small?: string }[], current: string | number, pick: (v: string) => void): void {
@@ -277,21 +327,48 @@ function radios(id: string, options: { value: string | number; label: string; sm
 /** Open the menu, or bring it up to date. The header behind it shows the game chosen. */
 function menu(): void {
   const c = settings.choice;
+  showLevel(loadProgress());
   radios('modes', [
-    { value: 'points', label: 'Most points' }, { value: 'words', label: 'Most words' },
-    { value: 'wordTarget', label: 'Word target' }, { value: 'pointsTarget', label: 'Points target' },
-  ], c.mode, (v) => { c.mode = v as Mode; });
+    { value: 'points', label: 'Most points' }, { value: 'words', label: 'Most words' }, { value: 'relax', label: 'Relax' },
+    { value: 'wordTarget', label: 'Word target' }, { value: 'pointsTarget', label: 'Points target' }, { value: 'daily', label: 'Daily' },
+  ], c.mode, (v) => { settings.choice.mode = v as Mode; });
   const targets = (c.mode === 'pointsTarget' ? POINT_TARGETS : WORD_TARGETS)[c.size];
   $('level-field').hidden = !hasTarget(c.mode);
-  radios('levels', LEVELS.map((label, i) => ({ value: i, label, small: `${targets[i]} ${c.mode === 'pointsTarget' ? 'pts' : 'words'}` })), c.level, (v) => { c.level = Number(v); });
+  radios('levels', LEVELS.map((label, i) => ({ value: i, label, small: `${targets[i]} ${c.mode === 'pointsTarget' ? 'pts' : 'words'}` })), c.level, (v) => { settings.choice.level = Number(v); });
   radios('sizes', [
     { value: 'small', label: 'Small', small: '19 letters' }, { value: 'medium', label: 'Medium', small: '24 letters' }, { value: 'large', label: 'Large', small: '37 letters' },
-  ], c.size, (v) => { c.size = v as Size; });
+  ], c.size, (v) => { settings.choice.size = v as Size; });
+  $('size-field').hidden = c.mode === 'daily';
   $('mode-note').textContent = MODE_NOTES[c.mode];
-  const record = loadRecord(c);
-  $('mode-best').textContent = record === null ? 'No record yet' : `${hasTarget(c.mode) ? 'Fastest' : 'Best'}: ${c.mode === 'words' ? wordCount(record) : showValue(c, record)}`;
-  deal();
+  const saved = waiting(), done = dailyDone();
+  const record = loadRecord(chosen());
+  $('mode-best').textContent = done ? 'Played today. A new board tomorrow.'
+    : saved ? `Your game is waiting: ${wordCount(saved.words.length)} so far.`
+    : !isTimed(c.mode) ? '' : record === null ? 'No record yet' : `${hasTarget(c.mode) ? 'Fastest' : 'Best'}: ${c.mode === 'words' ? wordCount(record) : showValue(c, record)}`;
+  $('start-btn').textContent = done ? "See today's result" : saved ? 'Carry on' : 'Start';
+  if (saved) reopen(saved); else deal();
+  sc.hidden = true;
   card('start');
+}
+
+/** The menu's main button. */
+function begin(): void {
+  if (day !== null && day !== dayKey()) menu(); // the menu was left open past midnight
+  const done = dailyDone(), saved = waiting();
+  if (done) {
+    game!.restore(done.words, 1);
+    game!.finish(performance.now());
+    sc.hidden = false;
+    sc.overAt = -1e9; // already grey
+    hud();
+    results(null, "Today's daily");
+    card('over');
+    request();
+  } else if (saved) {
+    unpark(saved.choice);
+    play();
+  } else if (isTimed(chosen().mode)) countIn();
+  else play();
 }
 
 function play(): void {
@@ -335,7 +412,6 @@ function pause(): void {
     return;
   }
   if (game?.status !== 'playing') return;
-  $('paused-game').textContent = gameName(game.choice);
   game.pause(performance.now());
   // The clock may have run out while the page was too busy to notice.
   if (game.remaining(0) <= 0) return end();
@@ -344,8 +420,52 @@ function pause(): void {
   sc.hidden = true;
   save();
   showWord();
-  card('paused');
+  showPaused();
   request();
+}
+
+function showPaused(): void {
+  $('paused-game').textContent = gameName(game!.choice);
+  $('paused-text').textContent = isTimed(game!.choice.mode) ? 'The clock has stopped and the letters are hidden.' : "There's no clock, so take your time.";
+  card('paused');
+}
+
+// ---------- quitting ----------
+
+/** Ask before leaving a game (spec §4.5). `finishing` is Relax's Finish button. */
+function askQuit(finishing = false): void {
+  if (countTimer || game?.status === 'over') { stopCountIn(); return menu(); }
+  pause();
+  if (game?.status !== 'paused') return;
+  const { mode } = game.choice;
+  $('confirm-title').textContent = finishing ? 'Finish this game?' : 'Quit this game?';
+  $('confirm-text').textContent = finishing ? "You'll see every word you didn't find."
+    : mode === 'relax' ? 'Quit to the menu and your game will be waiting, or finish it to see every word you didn\'t find.'
+    : mode === 'daily' ? "Quit to the menu and you can carry on later today. If you finish now, that's your one attempt, without the 100 XP bonus."
+    : 'Your score counts either way. Finish to see the words you missed.';
+  $('leave-btn').hidden = finishing;
+  card('confirm');
+}
+
+/** Back to the menu. Daily and Relax games wait there; the others end here. */
+function leave(): void {
+  if (game?.status !== 'paused') return;
+  if (canPark(game.choice)) park(snapshot(game));
+  else {
+    const gain = settle();
+    if (gain) toast(gainText(gain));
+  }
+  clearGame();
+  menu();
+}
+
+/** Record the game on screen, and work out what it earned. A game with no words earns nothing. */
+function settle(): Gain | null {
+  const { found, choice, reached } = game!;
+  const left = game!.remaining(performance.now());
+  if (choice.mode === 'daily') saveDaily({ day: day!, words: found.map((f) => f.word) });
+  if (!found.length) return null;
+  return award(summarise(choice, found.map((f) => f.word), { at: Date.now(), won: reached, left, ...(day ? { day, full: left <= 0 } : {}) }));
 }
 
 /** Time ran out, the target was reached, or the player stopped (`early`). */
@@ -360,7 +480,7 @@ function end(early = false): void {
   sc.hidden = false;
   sc.overAt = performance.now();
   pointer = null;
-  const { found, score, choice, reached } = game;
+  const { choice, reached } = game;
   if (reached) {
     const took = value(game);
     bestBeaten = isBetter(choice, took, best);
@@ -368,32 +488,58 @@ function end(early = false): void {
     sfxWin();
   } else sfxEnd();
   hud();
+  const gain = settle();
+  if (gain && levelledUp(gain)) sfxLevel();
+  else if (gain?.badges.length) sfxSparkle();
+  results(gain, reached ? 'Target reached!' : !isTimed(choice.mode) ? 'Game finished' : early ? 'Game ended' : "Time's up!");
+  request();
+  window.setTimeout(() => { if (game?.status === 'over') card('over'); $('over').querySelector('.card')!.scrollTop = 0; }, 1000);
+}
+
+/** Fill in the end card. `gain` is null when there is nothing to add, as when looking back at today's daily. */
+function results(gain: Gain | null, title: string): void {
+  const { found, score, choice, reached } = game!;
+  showGain(gain);
   const longest = found.reduce((a, f) => (f.word.length > a.length ? f.word : a), '');
   const top = found.reduce((a, f) => (f.points > a.points ? f : a), { word: '', points: 0 });
-  if (found.length) recordFinished({ ...choice, at: Date.now(), score, words: found.length, longest: longest.length, won: reached });
-
-  const everyday = [...game.board.words.values()].filter((s) => s.everyday).length;
+  const everyday = [...game!.board.words.values()].filter((s) => s.everyday).length;
+  const relax = !isTimed(choice.mode);
   const goal = target(choice);
-  $('over-title').textContent = reached ? 'Target reached!' : early ? 'Game ended' : "Time's up!";
+  $('over-title').textContent = title;
   $('over-game').textContent = gameName(choice);
-  $('over-big').textContent = reached ? time(value(game)) : choice.mode === 'words' || goal.words ? String(found.length) : String(score);
+  $('over-big').textContent = reached ? time(value(game!)) : choice.mode === 'words' || goal.words ? String(found.length) : String(score);
   $('over-unit').textContent = reached ? 'your time' : goal.words ? `of ${goal.words} words` : goal.points ? `of ${goal.points} points` : choice.mode === 'words' ? (found.length === 1 ? 'word' : 'words') : 'points';
   $('new-best').hidden = !bestBeaten;
   $('over-other-label').textContent = choice.mode === 'words' || goal.words ? 'Points' : 'Words';
   $('over-other').textContent = String(choice.mode === 'words' || goal.words ? score : found.length);
-  $('over-best-label').textContent = hasTarget(choice.mode) ? 'Fastest' : choice.mode === 'words' ? 'Most words' : 'Best score';
-  $('over-best').textContent = showValue(choice, best);
+  $('over-best-label').textContent = relax ? 'Everyday words' : hasTarget(choice.mode) ? 'Fastest' : choice.mode === 'words' ? 'Most words' : 'Best score';
+  $('over-best').textContent = relax ? `${found.filter((f) => game!.board.words.get(f.word)?.everyday).length} of ${everyday}` : showValue(choice, best);
   $('over-longest').textContent = longest || '–';
   $('over-top').textContent = top.word ? `${top.word} ${top.points}` : '–';
   $('over-total').textContent = `This board held ${everyday} everyday words.`;
-  const missed = missedWords(game.board.words, found.map((f) => f.word));
+  const missed = missedWords(game!.board.words, found.map((f) => f.word), relax ? Infinity : undefined);
+  $('missed-title').textContent = relax ? `Words you didn't find (${missed.length})` : 'Best words you missed';
+  $('again-btn').hidden = choice.mode === 'daily';
+  $('share-btn').hidden = choice.mode !== 'daily';
   $('missed-part').hidden = missed.length === 0;
   $('found-part').hidden = found.length === 0;
   $('over-missed').replaceChildren(...missed.map(pathChip));
   $('review-words').replaceChildren(...missed.map(pathChip));
   $('over-found').replaceChildren(...[...found].sort((a, b) => b.points - a.points || a.word.localeCompare(b.word)).map(pathChip));
-  request();
-  window.setTimeout(() => { if (game?.status === 'over') card('over'); $('over').querySelector('.card')!.scrollTop = 0; }, 1000);
+}
+
+async function shareDaily(): Promise<void> {
+  const { found, score } = game!;
+  const longest = Math.max(0, ...found.map((f) => f.word.length));
+  const text = `Word Busters daily, ${dayLabel(day!, true)}: ${score} points from ${wordCount(found.length)}.${longest ? ` Longest: ${longest} letters.` : ''}`;
+  const url = `${location.origin}/`;
+  try {
+    if (navigator.share) return await navigator.share({ title: 'Word Busters', text, url });
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    toast('Copied, ready to paste.');
+  } catch (e) {
+    if ((e as Error)?.name !== 'AbortError') toast("This browser couldn't share it.");
+  }
 }
 
 // ---------- seeing a word on the board after the game (spec §4.4) ----------
@@ -434,38 +580,73 @@ $('review-back').addEventListener('click', () => {
 
 // ---------- buttons ----------
 
-const soundBoxes = document.querySelectorAll<HTMLInputElement>('.sound-box');
-for (const box of soundBoxes) {
-  box.checked = settings.sound;
-  box.addEventListener('change', () => {
-    settings.sound = box.checked;
-    for (const other of soundBoxes) other.checked = box.checked;
-    setSoundEnabled(box.checked);
-    saveSettings(settings);
-    unlock();
-    if (box.checked) sfxLetter(3);
-  });
-}
+const soundBox = $<HTMLInputElement>('sound-box');
+soundBox.checked = settings.sound;
+soundBox.addEventListener('change', () => {
+  settings.sound = soundBox.checked;
+  setSoundEnabled(settings.sound);
+  saveSettings(settings);
+  unlock();
+  if (settings.sound) sfxLetter(3);
+});
 
-$('start-btn').addEventListener('click', () => countIn());
+function applyTheme(id: string): void {
+  const t = useTheme(id);
+  document.documentElement.dataset.theme = t.id;
+  document.querySelector('meta[name="theme-color"]')!.setAttribute('content', t.page);
+  for (const b of $('themes').children) b.setAttribute('aria-checked', String((b as HTMLElement).dataset.theme === t.id));
+  clearSpriteCache();
+  request();
+}
+$('themes').replaceChildren(...THEMES.map((t) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.setAttribute('role', 'radio');
+  b.dataset.theme = t.id;
+  const swatch = Object.assign(document.createElement('span'), { className: 'swatch' });
+  swatch.style.background = t.page;
+  for (const c of [t.board.wellTop, t.board.picked]) {
+    const i = document.createElement('i');
+    i.style.background = c;
+    swatch.append(i);
+  }
+  b.append(swatch, t.name);
+  b.addEventListener('click', () => { settings.theme = t.id; saveSettings(settings); applyTheme(t.id); });
+  return b;
+}));
+
+$('start-btn').addEventListener('click', begin);
 $('resume-btn').addEventListener('click', play);
-$('again-btn').addEventListener('click', () => { deal(); countIn(); });
+$('again-btn').addEventListener('click', () => { deal(); begin(); });
+$('share-btn').addEventListener('click', () => void shareDaily());
 $('menu-btn').addEventListener('click', menu);
 $('pause-btn').addEventListener('click', pause);
-$('end-btn').addEventListener('click', () => card('confirm'));
+$('quit-btn').addEventListener('click', () => askQuit());
+$('end-btn').addEventListener('click', () => askQuit());
+$('finish-btn').addEventListener('click', () => askQuit(true));
+$('leave-btn').addEventListener('click', leave);
 $('keep-btn').addEventListener('click', play);
 $('end-go-btn').addEventListener('click', () => end(true));
-let howtoFrom: CardId = 'start';
-for (const b of document.querySelectorAll<HTMLElement>('.howto-btn')) {
+/** Cards that open over the menu or the pause card, then go back to it. */
+let cameFrom: CardId = 'start';
+function openFrom(b: HTMLElement, id: CardId): void {
   b.addEventListener('click', () => {
-    howtoFrom = b.closest('.overlay')!.id as CardId;
-    card('howto');
-    $('howto').querySelector('.card')!.scrollTop = 0;
+    cameFrom = b.closest('.overlay')!.id as CardId;
+    card(id);
+    $(id).querySelector('.card')!.scrollTop = 0;
   });
 }
-$('howto-close').addEventListener('click', () => card(howtoFrom));
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-window.addEventListener('pagehide', pause);
+for (const b of document.querySelectorAll<HTMLElement>('.howto-btn')) openFrom(b, 'howto');
+for (const b of document.querySelectorAll<HTMLElement>('.settings-btn')) openFrom(b, 'settings');
+openFrom($('level-btn'), 'badges');
+$('level-btn').addEventListener('click', () => showBadges(loadProgress()));
+for (const id of ['howto-close', 'settings-close', 'badges-close']) $(id).addEventListener('click', () => card(cameFrom));
+/** Leaving the app stops the clock. Relax has none, so its game just stays as it is. */
+function away(): void {
+  if (game?.status === 'playing' && !isTimed(game.choice.mode)) save(); else pause();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
+window.addEventListener('pagehide', away);
 
 // ---------- tracing ----------
 
@@ -525,7 +706,6 @@ async function load(): Promise<void> {
     if (!r.ok) throw new Error(String(r.status));
     dict = new Dictionary(await r.text());
     b.disabled = false;
-    b.textContent = 'Start';
     if (!resumeSaved()) menu();
   } catch {
     $('load-error').hidden = false;
@@ -533,6 +713,7 @@ async function load(): Promise<void> {
   }
 }
 $('retry-btn').addEventListener('click', () => { $('start-btn').hidden = false; void load(); });
+applyTheme(settings.theme);
 resize();
 void load();
 
@@ -543,13 +724,13 @@ if (import.meta.env.MODE !== 'production') {
     state: () => ({
       choice: { ...game?.choice }, letters: sc.tiles.length,
       status: game?.status ?? 'loading', score: game?.score ?? 0, found: game?.found.map((f) => f.word) ?? [],
-      path: [...tracer.path], sound: soundEnabled(), bursts: sc.bursts.length, word: $('word').textContent, clock: $('clock').textContent, best,
+      path: [...tracer.path], tiles: [...sc.tiles], day, sound: soundEnabled(), bursts: sc.bursts.length, word: $('word').textContent, clock: $('clock').textContent, best,
       left: game?.remaining(performance.now()) ?? 0, hidden: sc.hidden, everyday: game ? [...game.board.words.values()].filter((s) => s.everyday).length : 0,
     }),
     /** Put known letters on the board; any not given are z. */
     letters: (tiles: string[]) => {
       const all = grid.cells.map((_, i) => tiles[i] ?? 'z');
-      install({ grid, tiles: all, words: solve(grid, all, dict!) }, settings.choice);
+      install({ grid, tiles: all, words: solve(grid, all, dict!) }, chosen(), day);
       play();
     },
     time: (ms: number) => game?.setRemaining(ms, performance.now()),

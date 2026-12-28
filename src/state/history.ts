@@ -1,25 +1,14 @@
-// Finished games, kept so that XP and badges (phase 4) can count earlier play (spec §8).
+// Finished games. XP and badges start from these (spec §8).
 
-import type { Choice } from '../game/modes';
+import type { Finished } from '../game/progress';
 
 const KEY = 'wordbusters.history.v1';
 const KEEP = 1000;
 
-export interface Finished extends Choice {
-  /** When it ended, in ms since 1970. */
-  at: number;
-  score: number;
-  words: number;
-  /** Letters in the longest word. */
-  longest: number;
-  /** Target modes: was it reached? */
-  won: boolean;
-}
-
 export function loadHistory(store: Pick<Storage, 'getItem'> = localStorage): Finished[] {
   try {
     const raw = JSON.parse(store.getItem(KEY) ?? '[]') as unknown;
-    return Array.isArray(raw) ? raw as Finished[] : [];
+    return Array.isArray(raw) ? (raw as Finished[]).filter((f) => f && Number.isFinite(f.score) && typeof f.mode === 'string') : [];
   } catch { return []; }
 }
 

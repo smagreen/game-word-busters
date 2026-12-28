@@ -135,6 +135,13 @@ export function sfxWin(): void {
   });
 }
 
+/** A new level: three climbing chords. */
+export function sfxLevel(): void {
+  [[0, 2, 4], [3, 5, 7], [5, 7, 9]].forEach((chord, k) => {
+    for (const step of chord) tone(note(step), 0.5 + k * 0.16, k === 2 ? 1.1 : 0.3, { type: 'triangle', gain: 0.09 });
+  });
+}
+
 /** Time's up. */
 export function sfxEnd(): void {
   tone(523.25, 0, 0.3, { type: 'triangle', gain: 0.16 });

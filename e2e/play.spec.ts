@@ -162,11 +162,14 @@ test('shows missed words on the board after the game', async ({ page }) => {
 });
 
 test('remembers the sound switch', async ({ page }) => {
-  await page.locator('#start .sound-box').uncheck();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.locator('#sound-box').uncheck();
   expect((await state(page) as any).sound).toBe(false);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
   await page.reload();
-  await expect(page.locator('#start .sound-box')).not.toBeChecked();
-  await expect(page.locator('#paused .sound-box')).not.toBeChecked();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.locator('#sound-box')).not.toBeChecked();
 });
 
 const WORDS = [[2, 3], [5, 6], [6, 7], [2, 3, 8], HOUSE]; // with TILES below: us, ti, in, use, house
@@ -250,21 +253,165 @@ test('a broken save starts afresh with a notice, keeping records', async ({ page
   await expect(page.locator('#mode-best')).toHaveText('Best: 16');
 });
 
-test('ending a game early asks first, then shows the results', async ({ page }) => {
+test('finishing a game early asks first, then shows the results', async ({ page }) => {
   await hook(page, 'letters', TILES);
   await drag(page, HOUSE);
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.getByRole('button', { name: 'How to play' }).click();
   await page.getByRole('button', { name: 'Got it' }).click();
-  await page.getByRole('button', { name: 'End game' }).click();
+  await page.locator('#end-btn').click();
   await page.getByRole('button', { name: 'Keep playing' }).click();
   expect((await state(page)).status).toBe('playing');
-  await page.getByRole('button', { name: 'Pause' }).click();
-  await page.getByRole('button', { name: 'End game' }).click();
-  await page.locator('#end-go-btn').click();
+  await page.getByRole('button', { name: 'Quit game' }).click();
+  await page.getByRole('button', { name: 'Finish and see the words' }).click();
   await expect(page.getByRole('heading', { name: 'Game ended' })).toBeVisible();
+  await expect(page.locator('#gain-xp')).toHaveText('+16 XP');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+});
+
+test('quitting a timed game goes to the menu, and still counts', async ({ page }) => {
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await page.getByRole('button', { name: 'Quit game' }).click();
+  expect((await state(page)).status).toBe('paused');
+  await page.getByRole('button', { name: 'Quit to menu' }).click();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  await expect(page.locator('#toast')).toHaveText('+16 XP · New badge: First Bust');
+  await expect(page.locator('#level-xp')).toHaveText('16 XP');
+  await page.reload();
+  await expect(page.locator('#mode-best')).toHaveText('Best: 16');
+});
+
+test('quitting during the 3-2-1 goes to the menu', async ({ page }) => {
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('button', { name: 'Quit game' }).click();
+  await page.waitForTimeout(2500);
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  expect((await state(page)).status).toBe('ready');
+});
+
+test('Relax has no clock, waits for you, and finishes with every word', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Relax' }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  expect((await state(page)).status).toBe('playing'); // no 3-2-1
+  await expect(page.locator('#clock')).toHaveText('Relax');
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await page.getByRole('button', { name: 'Quit game' }).click();
+  await page.getByRole('button', { name: 'Quit to menu' }).click();
+  await expect(page.locator('#mode-best')).toHaveText('Your game is waiting: 1 word so far.');
+  await page.getByRole('radio', { name: 'Most points' }).click();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('radio', { name: 'Relax' }).click();
+  await page.getByRole('button', { name: 'Carry on' }).click();
+  expect(await state(page)).toMatchObject({ status: 'playing', found: ['house'], hidden: false });
+  await page.reload(); // closing the app mid-game
+  await expect(page.locator('#paused-text')).toContainText('no clock');
+  await page.locator('#resume-btn').click();
+  const { everyday } = await state(page);
+  await page.getByRole('button', { name: 'Finish' }).click();
+  await expect(page.getByRole('button', { name: 'Quit to menu' })).toBeHidden();
+  await page.getByRole('button', { name: 'Finish and see the words' }).click();
+  await expect(page.getByRole('heading', { name: 'Game finished' })).toBeVisible();
+  expect(everyday).toBeGreaterThan(12);
+  await expect(page.locator('#over-missed li')).toHaveCount(everyday - 1);
+  await expect(page.locator('#over-best')).toHaveText(`1 of ${everyday}`);
+  await page.getByRole('button', { name: 'Play again' }).click();
+  expect(await state(page)).toMatchObject({ status: 'playing', found: [] });
+});
+
+test('the daily is the same board, once a day, and can be left and shared', async ({ page }) => {
+  await page.getByRole('radio', { name: /Large/ }).click();
+  await page.getByRole('radio', { name: 'Daily' }).click();
+  await expect(page.locator('#size-field')).toBeHidden();
+  const { tiles } = await state(page) as any;
+  expect(tiles).toHaveLength(24);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeEnabled();
+  expect((await state(page) as any).tiles).toEqual(tiles);
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await hook(page, 'time', 60_000);
+  await page.getByRole('button', { name: 'Quit game' }).click();
+  await page.getByRole('button', { name: 'Quit to menu' }).click();
+  await page.getByRole('button', { name: 'Carry on' }).click();
+  const s = await state(page);
+  expect(s).toMatchObject({ status: 'playing', found: ['house'] });
+  expect(s.left).toBeLessThanOrEqual(60_000);
+  await hook(page, 'time', 20);
+  await expect(page.getByRole('heading', { name: "Time's up!" })).toBeVisible();
+  await expect(page.locator('#gain-xp')).toHaveText('+116 XP');
+  await expect(page.locator('#gain-badges li')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Play again' })).toBeHidden();
+  await page.evaluate(() => { (navigator as any).share = async (d: unknown) => { (window as any).shared = d; }; });
+  await page.getByRole('button', { name: 'Share' }).click();
+  expect((await page.evaluate(() => (window as any).shared)).text).toMatch(/^Word Busters daily, \d+ \w+ \d{4}: 16 points from 1 word\. Longest: 5 letters\.$/);
+  await page.getByRole('button', { name: 'Change game' }).click();
+  await page.getByRole('button', { name: "See today's result" }).click();
+  await expect(page.getByRole('heading', { name: "Today's daily" })).toBeVisible();
+  await expect(page.locator('#gain')).toBeHidden();
+  await page.getByRole('button', { name: 'Change game' }).click();
+  await expect(page.locator('#level-xp')).toHaveText('116 XP'); // looking again earns nothing
+  await page.getByRole('radio', { name: 'Most points' }).click();
+  await expect(page.getByRole('radio', { name: /Large/ })).toBeChecked();
+});
+
+test('an unfinished daily from another day is closed, and a new one is ready', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Daily' }).click();
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await page.getByRole('button', { name: 'Quit game' }).click();
+  await page.getByRole('button', { name: 'Quit to menu' }).click();
+  await page.evaluate(() => {
+    const k = 'wordbusters.parked.v1.daily';
+    localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), day: '2026-01-05' }));
+  });
+  await page.reload();
+  await expect(page.locator('#toast')).toHaveText('The daily for 5 Jan has closed. Its points still count.');
+  await expect(page.getByRole('button', { name: 'Start' })).toBeEnabled();
+  await page.reload();
+  await expect(page.locator('#level-xp')).toHaveText('16 XP');
+});
+
+test('shows a new level, and the badges', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('wordbusters.history.v1',
+    JSON.stringify([{ mode: 'points', level: 1, size: 'medium', at: 1, score: 190, words: 28, longest: 7, won: false }])));
+  await page.reload();
+  await expect(page.locator('#level-name')).toHaveText('Level 1 · Letter Spotter');
+  await hook(page, 'letters', TILES);
+  await drag(page, HOUSE);
+  await hook(page, 'time', 20);
+  await expect(page.locator('#gain-level')).toHaveText('Level 2: Word Finder!');
+  await page.getByRole('button', { name: 'Change game' }).click();
+  await page.locator('#level-btn').click();
+  await expect(page.locator('#rank')).toHaveText('Level 2 · Word Finder');
+  await expect(page.locator('#badge-count')).toHaveText('Badges: 3 of 18');
+  await expect(page.locator('.badges .got b')).toHaveText(['Lucky Seven', 'First Bust', 'Quarter Century']);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+});
+
+test('remembers the colours', async ({ page }) => {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('radio', { name: 'Night' }).click();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#181a2e');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
+  await expect(page.getByRole('radio', { name: 'Night' , includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('the header fits, in timed and Relax games', async ({ page }) => {
+  for (const mode of ['Most points', 'Relax']) {
+    await page.getByRole('radio', { name: mode }).click();
+    await hook(page, 'letters', TILES);
+    const boxes = await Promise.all(['#quit-btn', '#pause-btn', '#clock', mode === 'Relax' ? '#finish-btn' : '#best-chip'].map((s) => page.locator(s).boundingBox()));
+    boxes.forEach((b, i) => expect(b!.x).toBeGreaterThanOrEqual(i ? boxes[i - 1]!.x + boxes[i - 1]!.width : 0));
+    expect(boxes[3]!.x + boxes[3]!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await page.getByRole('button', { name: 'Quit game' }).click();
+    await page.getByRole('button', { name: 'Quit to menu' }).click();
+  }
 });
 
 test('can be added to the home screen', async ({ page, request }) => {

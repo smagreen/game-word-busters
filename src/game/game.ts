@@ -3,7 +3,7 @@
 
 import type { Dictionary } from './dictionary';
 import type { Board } from './generate';
-import { target, type Choice } from './modes';
+import { isTimed, target, type Choice } from './modes';
 import { wordScore } from './scoring';
 
 export const GAME_MS = 3 * 60 * 1000;
@@ -53,7 +53,7 @@ export class Game {
   }
 
   remaining(now: number): number {
-    return this.status === 'playing' ? Math.max(0, this.left - (now - this.since)) : this.left;
+    return this.status === 'playing' && isTimed(this.choice.mode) ? Math.max(0, this.left - (now - this.since)) : this.left;
   }
 
   /** End the game, keeping the time left. */

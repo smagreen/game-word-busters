@@ -3,7 +3,7 @@
 import type { Size } from './hex';
 import { SIZE_IDS } from './hex';
 
-export const MODES = ['points', 'words', 'wordTarget', 'pointsTarget'] as const;
+export const MODES = ['points', 'words', 'wordTarget', 'pointsTarget', 'relax', 'daily'] as const;
 export type Mode = (typeof MODES)[number];
 export const LEVELS = ['Beginner', 'Easy', 'Hard', 'Expert'] as const;
 
@@ -30,6 +30,9 @@ export const DEFAULT_CHOICE: Choice = { mode: 'points', level: 1, size: 'medium'
 
 export const hasTarget = (mode: Mode): boolean => mode === 'wordTarget' || mode === 'pointsTarget';
 
+/** Relax has no clock, and so no record: with enough time, anyone could find everything. */
+export const isTimed = (mode: Mode): boolean => mode !== 'relax';
+
 export function target(c: Choice): { words?: number; points?: number } {
   if (c.mode === 'wordTarget') return { words: WORD_TARGETS[c.size][c.level]! };
   if (c.mode === 'pointsTarget') return { points: POINT_TARGETS[c.size][c.level]! };
@@ -44,7 +47,7 @@ export function recordKey(c: Choice): string {
 
 /** Target modes keep the fastest time, so there lower is better. */
 export const isBetter = (c: Choice, value: number, old: number | null): boolean =>
-  old === null ? value > 0 : hasTarget(c.mode) ? value < old : value > old;
+  !isTimed(c.mode) ? false : old === null ? value > 0 : hasTarget(c.mode) ? value < old : value > old;
 
 export function validChoice(raw: unknown): Choice {
   const c = (raw ?? {}) as Partial<Choice>;

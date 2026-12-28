@@ -7,7 +7,11 @@ import { gridFromRows, makeGrid, SIZE_IDS } from '../src/game/hex';
 import { isBetter, MODES, recordKey, validChoice, type Choice } from '../src/game/modes';
 import { loadHistory, recordFinished } from '../src/state/history';
 import { loadRecord, storeRecord } from '../src/state/records';
-import { clearGame, loadGame, saveGame } from '../src/state/save';
+import { dayKey, daySeed, daysBetween } from '../src/game/daily';
+import { addGame, BADGES, newProgress, rankFor, summarise, TITLES, xpFor, type Finished, type Progress } from '../src/game/progress';
+import { loadDaily, saveDaily } from '../src/state/daily';
+import { award, loadProgress } from '../src/state/progress';
+import { clearGame, loadGame, park, parked, saveGame, unpark } from '../src/state/save';
 import { loadSettings } from '../src/state/settings';
 import { missedWords } from '../src/game/missed';
 import { Tracer } from '../src/game/path';
@@ -285,7 +289,7 @@ describe('saving', () => {
       { ...saved, left: 1e9 }, { ...saved, words: 3 }, { ...saved, choice: { ...POINTS, size: 'huge' } }]) expect(load(bad), JSON.stringify(bad)).toBe('broken');
   });
   it('falls back to default settings one by one', () => {
-    expect(loadSettings(memory({ 'wordbusters.settings.v1': '{"sound":false}' }))).toEqual({ sound: false, choice: { mode: 'points', level: 1, size: 'medium' } });
+    expect(loadSettings(memory({ 'wordbusters.settings.v1': '{"sound":false}' }))).toEqual({ sound: false, theme: 'lavender', choice: { mode: 'points', level: 1, size: 'medium' } });
     expect(validChoice({ mode: 'words', level: 9, size: 'large' })).toEqual({ mode: 'words', level: 1, size: 'large' });
   });
   it('keeps finished games', () => {
@@ -324,5 +328,110 @@ describe('bursts', () => {
   it('gives banners from five letters up', () => {
     expect([4, 5, 6, 7, 8].map((n) => bannerFor(n, false)[0])).toEqual([undefined, 'Great!', 'Brilliant!', 'Amazing!', 'Word Buster!']);
     expect(bannerFor(3, true)).toEqual(['New best!']);
+  });
+});
+
+describe('daily', () => {
+  const daily: Choice = { mode: 'daily', level: 1, size: 'medium' };
+  it('gives everyone the same good board that day, and another the next', () => {
+    const tiles = (d: string) => makeBoard(daySeed(d), daily, dict).tiles.join();
+    expect(tiles('2026-12-28')).toBe(tiles('2026-12-28'));
+    expect(tiles('2026-12-28')).not.toBe(tiles('2026-12-29'));
+  });
+  it('goes by the local date, and counts days over a year end and a clock change', () => {
+    expect(dayKey(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+    expect([daysBetween('2026-12-31', '2027-01-01'), daysBetween('2026-03-28', '2026-03-30')]).toEqual([1, 2]);
+  });
+  it('keeps the result, and ignores rubbish', () => {
+    const m = memory();
+    saveDaily({ day: '2026-12-28', words: ['at'] }, m);
+    expect(loadDaily(m)).toEqual({ day: '2026-12-28', words: ['at'] });
+    for (const bad of ['{', 'null', '{"day":"x","words":[]}', '{"day":"2026-12-28","words":3}']) expect(loadDaily(memory({ 'wordbusters.daily.v1': bad }))).toBeNull();
+  });
+});
+
+describe('relax', () => {
+  const relax: Choice = { mode: 'relax', level: 1, size: 'small' };
+  it('has no clock and no record', () => {
+    const g = new Game(makeBoard(1, relax, dict), dict, relax);
+    g.start(0);
+    expect(g.remaining(1e9)).toBe(GAME_MS);
+    expect(isBetter(relax, 500, null)).toBe(false);
+  });
+  it('is parked separately for each board, and from the game in progress', () => {
+    const m = memory();
+    const s = { choice: relax, tiles: makeBoard(1, relax, dict).tiles, words: ['at'], left: GAME_MS, beaten: false };
+    park(s, m);
+    expect(parked(relax, m)).toEqual(s);
+    expect([parked({ ...relax, size: 'large' }, m), parked(POINTS, m), loadGame(m)]).toEqual([null, null, null]);
+    unpark(relax, m);
+    expect(parked(relax, m)).toBeNull();
+  });
+});
+
+describe('XP and badges', () => {
+  const f = (o: Partial<Finished> = {}): Finished => ({ ...POINTS, at: 1, score: 100, words: 12, longest: 5, won: false, ...o });
+  const day = (d: string, o: Partial<Finished> = {}) => f({ mode: 'daily', day: d, full: true, ...o });
+  const play = (games: Finished[], from: Progress = newProgress()) => games.reduce((p, g) => addGame(p, g).progress, from);
+  const has = (p: Progress, id: string) => id in p.badges;
+
+  it('gives points, plus bonuses for targets reached and dailies finished', () => {
+    expect(xpFor(f({ level: 3 }))).toBe(100);
+    expect([0, 1, 2, 3].map((level) => xpFor(f({ mode: 'wordTarget', level, won: true })))).toEqual([105, 125, 175, 250]);
+    expect(xpFor(f({ mode: 'wordTarget', level: 3 }))).toBe(100);
+    expect([xpFor(day('2026-12-28')), xpFor(day('2026-12-28', { full: false }))]).toEqual([200, 100]);
+  });
+  it('climbs ten levels, then earns stars', () => {
+    TITLES.forEach(([title, xp], i) => {
+      expect(rankFor(xp)).toMatchObject({ level: i + 1, title, stars: 0 });
+      if (i) expect(rankFor(xp - 1).level).toBe(i);
+    });
+    expect(rankFor(59_999)).toMatchObject({ level: 10, stars: 0, next: 60_000 });
+    expect(rankFor(71_000)).toMatchObject({ level: 10, stars: 2, from: 70_000, next: 80_000 });
+  });
+  it('sums up a game from its words', () => {
+    expect(summarise(POINTS, ['quiz', 'at'], { at: 1, won: false })).toMatchObject({ words: 2, longest: 4, qu: true, rare: true, top: wordScore('quiz'), score: wordScore('quiz') + 2 });
+    expect(summarise(POINTS, ['house'], { at: 1, won: false })).toMatchObject({ qu: false, rare: false });
+  });
+  it('earns each badge at its limit and not before', () => {
+    const cases: [string, Finished[], Finished[]][] = [
+      ['seven', [f({ longest: 7 })], [f({ longest: 6 })]],
+      ['eight', [f({ longest: 8 })], [f({ longest: 7 })]],
+      ['qu', [f({ qu: true })], [f()]],
+      ['rare', [f({ rare: true })], [f()]],
+      ['heavy', [f({ top: 50 })], [f({ top: 49 })]],
+      ['first', [f()], []],
+      ['words25', [f({ words: 25 })], [f({ words: 24 }), f({ mode: 'relax', words: 80 })]],
+      ['words50', [f({ words: 50 })], [f({ words: 49 }), f({ mode: 'relax', words: 80 })]],
+      ['points300', [f({ score: 300 })], [f({ score: 299 }), f({ mode: 'relax', score: 900 })]],
+      ['all', [f(), f({ mode: 'words' }), f({ mode: 'wordTarget' }), f({ mode: 'pointsTarget' })], [f(), f({ mode: 'words' }), f({ mode: 'wordTarget' }), f({ mode: 'relax' })]],
+      ['games100', Array(100).fill(f()), Array(99).fill(f())],
+      ['hattrick', [1, 2, 3].flatMap(() => [f({ mode: 'wordTarget', won: true }), f()]), [true, true, false, true].map((won) => f({ mode: 'wordTarget', won }))],
+      ['photo', [f({ mode: 'wordTarget', won: true, left: 5000 })], [f({ mode: 'wordTarget', won: true, left: 5001 }), f({ mode: 'wordTarget', won: true }), f({ left: 0 })]],
+      ['expert', [f({ mode: 'pointsTarget', level: 3, won: true })], [f({ mode: 'pointsTarget', level: 2, won: true }), f({ level: 3 })]],
+      ['expert3', SIZE_IDS.map((size) => f({ mode: 'wordTarget', level: 3, won: true, size })), [1, 2, 3].map(() => f({ mode: 'wordTarget', level: 3, won: true }))],
+      ['daily1', [day('2026-12-28')], [day('2026-12-28', { full: false })]],
+      ['daily7', [28, 29, 30, 31].map((d) => day(`2026-12-${d}`)).concat([1, 2, 3].map((d) => day(`2027-01-0${d}`))), [1, 2, 3, 5, 6, 7, 8].map((d) => day(`2027-01-0${d}`))],
+      ['daily30', Array.from({ length: 30 }, (_, i) => day(`2026-01-${String(i + 1).padStart(2, '0')}`)), Array(40).fill(day('2026-01-01'))],
+    ];
+    expect(cases.map(([id]) => id)).toEqual(BADGES.map((b) => b.id));
+    for (const [id, yes, no] of cases) {
+      expect(has(play(yes), id), `${id} earned`).toBe(true);
+      expect(has(play(no), id), `${id} not earned`).toBe(false);
+    }
+  });
+  it('announces a badge once', () => {
+    const a = addGame(newProgress(), f({ longest: 7 }));
+    expect(a.badges.map((b) => b.id)).toEqual(['seven', 'first']);
+    expect(addGame(a.progress, f({ longest: 7 })).badges).toEqual([]);
+  });
+  it('counts games from before there was XP, once each', () => {
+    const old = { ...POINTS, at: 1, score: 5, words: 1, longest: 3, won: false };
+    const m = memory({ 'wordbusters.history.v1': JSON.stringify([old, old]) });
+    expect(loadProgress(m)).toMatchObject({ xp: 10, games: 2 });
+    expect(award(old, m).progress).toMatchObject({ xp: 15, games: 3 });
+    expect(loadProgress(m)).toMatchObject({ xp: 15, games: 3 });
+    m.setItem('wordbusters.progress.v1', '{oops');
+    expect(loadProgress(m)).toMatchObject({ xp: 15, games: 3 });
   });
 });

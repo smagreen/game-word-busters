@@ -1,4 +1,4 @@
-// The best everyday words the player didn't find (spec §4.4).
+// The best everyday words the player didn't find (spec §4.4). Pass Infinity for all of them.
 
 import { wordScore } from './scoring';
 import type { Solution } from './solver';

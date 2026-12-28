@@ -129,7 +129,8 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 | **Most words** | most words in 3 minutes | most words |
 | **Word target** | enough words within 3 minutes (table below) | fastest time |
 | **Points target** | reach the points within 3 minutes | fastest time |
-| **Daily challenge** | most points on the day's board | that day's score |
+| **Daily challenge** | most points on the day's board | best daily score |
+| **Relax** | no clock: find what you can, then Finish to see every everyday word missed | none |
 
 - **Targets by board size** (Beginner / Easy / Hard / Expert). The points are about 7 a word:
 
@@ -143,15 +144,20 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 - Records are kept separately for each mode, level and board size.
 
 ### 7.1 Daily challenge
-- One board a day (37 letters was agreed before Medium became 24; to confirm in phase 4), 3 minutes, most points. The player's local date is the seed, so everyone on the same version of the game gets the same board.
+- One 24-letter (Medium) board a day, 3 minutes, most points. The player's local date is the seed, so everyone on the same version of the game gets the same board.
 - **One attempt.** It counts as used once the board is revealed. Closing the app pauses it, and it can be finished later the same day.
+- A daily left unfinished when its day ends is closed the next time the game is opened: its points count, without the bonus.
 - Afterwards the daily shows the result, the missed words and a Share button. The shared text has the score, word count and longest word's length, but not the words **(builder's call)**.
 
-## 8. XP and Kudos (phase 4)
+### 7.2 Quitting
+- A ✕ in the header, and Quit game on the pause card, stop the clock and ask: finish and see the words, quit to the menu, or keep playing.
+- Daily and Relax games wait in the menu (one Relax game for each board size). Other games end there, and still earn XP and records.
 
-- Every game earns XP equal to its points, plus a bonus for hitting a target or playing the daily **(builder's call)**.
-- XP adds up to levels with titles. Badges mark firsts, such as the first 7-letter word.
-- Levels, titles and badges will be proposed to Steve before phase 4 is built. Finished games are recorded from phase 3, so earlier play counts.
+## 8. XP, levels and badges (phase 4)
+- Every game earns XP equal to its points, in every mode. Reaching a target adds 5, 25, 75 or 150 (Beginner to Expert). Playing the daily until the clock runs out adds 100. A game with no words earns nothing.
+- Ten levels, from Letter Spotter to Word Buster at 50,000 XP, then a star for every further 10,000. Eighteen badges. The full lists are in `src/game/progress.ts`, as approved by Steve.
+- Relax games earn XP, but don't count towards the badges for 25 words, 50 words or 300 points in a game **(builder's call)**.
+- XP is a running total. Games finished since phase 3 count, except towards badges that need details not recorded then.
 
 ## 9. Look, sound and layout
 
@@ -222,3 +228,6 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
   - A game can be ended early, after a check, and still shows the results.
   - Finished games are kept on the device, ready for XP.
 - 2026-12-28 (Steve): the targets were too low, after a player found 50 words on the Large board. They now go by board size, with 50 as Large Expert. The other numbers are builder's calls.
+- 2026-12-28 (Steve): the daily challenge uses the 24-letter board, not 37.
+- 2026-12-28 (Steve): levels, titles and badges approved as drafted, with about 250 games to the top level. It's called XP in the game. He also suggested a Relax mode with no clock and a Finish that reveals the words not found, and a clear way to quit, as it wasn't obvious in the iPhone app.
+- 2026-12-28 (phase 4, builder's calls): how quitting treats each game (§7.2), no 100 XP for a daily ended early, and Sound moves into a Settings card with the colours.
