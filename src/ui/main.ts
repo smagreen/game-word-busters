@@ -209,7 +209,7 @@ window.setInterval(clock, 100);
 
 // ---------- cards ----------
 
-const cards = ['start', 'howto', 'settings', 'badges', 'paused', 'confirm', 'over'] as const;
+const cards = ['start', 'howto', 'settings', 'about', 'badges', 'paused', 'confirm', 'over'] as const;
 type CardId = (typeof cards)[number];
 function card(id: CardId | null): void {
   for (const c of cards) $(c).hidden = c !== id;
@@ -645,6 +645,11 @@ for (const id of ['howto-close', 'settings-close', 'badges-close']) $(id).addEve
 function away(): void {
   if (game?.status === 'playing' && !isTimed(game.choice.mode)) save(); else pause();
 }
+// About opens from Settings and goes back to it, so Settings still knows where it came from.
+$('about-btn').addEventListener('click', () => card('about'));
+$('about-close').addEventListener('click', () => card('settings'));
+$('version').textContent = `Version ${__BUILD__.commit} · built ${dayLabel(__BUILD__.date, true)}`;
+
 document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
 window.addEventListener('pagehide', away);
 

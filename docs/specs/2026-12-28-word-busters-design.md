@@ -231,3 +231,4 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 - 2026-12-28 (Steve): the daily challenge uses the 24-letter board, not 37.
 - 2026-12-28 (Steve): levels, titles and badges approved as drafted, with about 250 games to the top level. It's called XP in the game. He also suggested a Relax mode with no clock and a Finish that reveals the words not found, and a clear way to quit, as it wasn't obvious in the iPhone app.
 - 2026-12-28 (phase 4, builder's calls): how quitting treats each game (§7.2), no 100 XP for a daily ended early, and Sound moves into a Settings card with the colours.
+- 2026-12-28 (Steve): the repo is now public. An About card like SnapNine's, opened from Settings: a description, the source code link, the dictionary credit, and the version (commit and build date).

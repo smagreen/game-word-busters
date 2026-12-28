@@ -393,6 +393,23 @@ test('shows a new level, and the badges', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
 });
 
+test('About fits, links to the source code and shows the version', async ({ page }) => {
+  await hook(page, 'letters', TILES);
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.locator('#paused .settings-btn').click();
+  // No colour name spills out of its box, and the row stays inside the card.
+  expect(await page.locator('#themes, #themes button').evaluateAll((els) => els.every((e) => e.scrollWidth <= e.clientWidth))).toBe(true);
+  await page.getByRole('button', { name: 'About Word Busters' }).click();
+  const link = page.getByRole('link', { name: 'Source code on GitHub' });
+  await expect(link).toHaveAttribute('href', 'https://github.com/smagreen/game-word-busters');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(page.locator('#version')).toHaveText(/^Version ([0-9a-f]{7,}|dev) · built \d+ \w{3} \d{4}$/);
+  expect(await page.locator('#about .card').evaluate((c) => c.scrollHeight <= c.clientHeight)).toBe(true);
+  await page.getByRole('button', { name: 'Back' , exact: true }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible(); // back where it started
+});
+
 test('remembers the colours', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('radio', { name: 'Night' }).click();

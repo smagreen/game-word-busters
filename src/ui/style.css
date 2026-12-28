@@ -315,6 +315,22 @@ button.chip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--raise
 .swatch i { width: 16px; height: 18px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 #settings .toggle { margin-top: 16px; }
 
+/* A quiet text button, and the About card. */
+.link { display: block; margin: 14px auto 0; padding: 4px 8px; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link:focus-visible { outline: 3px solid var(--accent-hi); border-radius: 8px; }
+.about a { color: var(--accent-text); font-weight: 700; text-underline-offset: 3px; }
+.card .version { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.about .version a { color: inherit; font-weight: 500; }
+
+/* The narrowest phones (320 px). */
+@media (max-width: 359px) {
+  #clock { font-size: 36px; }
+  #hud .left { gap: 6px; }
+  .themes { gap: 4px; }
+  .themes button { font-size: 12px; }
+  .swatch { width: 44px; }
+}
+
 /* Wide windows: the words go beside the board, which stays in the middle. */
 @media (min-width: 700px) and (min-aspect-ratio: 5 / 4) {
   #play { display: grid; grid-template-columns: 1fr minmax(0, min(760px, 58vw)) 1fr; grid-template-rows: 100%; }
