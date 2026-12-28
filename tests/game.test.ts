@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ACCEPTED, Dictionary, EVERYDAY, NOT_WORD } from '../src/game/dictionary';
 import { Game, GAME_MS } from '../src/game/game';
-import { makeBoard, NEEDS, vowelShare } from '../src/game/generate';
+import { makeBoard, maxCopies, NEEDS, vowelShare } from '../src/game/generate';
 import { makeGrid } from '../src/game/hex';
 import { missedWords } from '../src/game/missed';
 import { Tracer } from '../src/game/path';
@@ -75,6 +75,13 @@ describe('boards', () => {
   it('gives the same board for the same seed', () => {
     expect(makeBoard(42, 3, dict).tiles).toEqual(makeBoard(42, 3, dict).tiles);
     expect(makeBoard(42, 3, dict).tiles).not.toEqual(makeBoard(43, 3, dict).tiles);
+  });
+  it('never floods a board with one letter', () => {
+    expect(['e', 't', 'z'].map((t) => maxCopies(t, 37))).toEqual([4, 3, 1]);
+    for (let seed = 0; seed < 200; seed++) {
+      const { tiles } = makeBoard(seed, 3, dict);
+      for (const t of new Set(tiles)) expect(tiles.filter((x) => x === t).length).toBeLessThanOrEqual(maxCopies(t, 37));
+    }
   });
   it.each([2, 3, 4])('passes the check at radius %i', (radius) => {
     for (let seed = 0; seed < 100; seed++) {

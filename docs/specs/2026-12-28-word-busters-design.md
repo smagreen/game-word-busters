@@ -41,6 +41,7 @@ Word Busters is a word game on a grid of connected hexagons, each holding a lett
 
 ### 3.2 Letters (builder's calls)
 - Letters are picked at random, weighted by how often they occur in English words.
+- No letter may appear much more often than its fair share: on a 37-letter board, at most 4 Es, 3 of any other letter, and 1 of the rare ones. (Added after phase 2: Steve met a board full of Es, Rs and Ts.)
 - Q always comes as a **Qu** tile. It counts as two letters.
 - The random generator is seeded, so the same seed always gives the same board.
 

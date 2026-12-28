@@ -13,12 +13,22 @@ export const WEIGHTS: Record<string, number> = {
 const TILES = Object.entries(WEIGHTS);
 const TOTAL = TILES.reduce((s, [, w]) => s + w, 0);
 
+/** The most copies of a tile a board may hold: about its fair share, so no letter floods the board. */
+export const maxCopies = (tile: string, count: number): number =>
+  Math.max(1, Math.round((WEIGHTS[tile]! / TOTAL) * count + 0.2));
+
 export function dealTiles(rng: Rng, count: number): string[] {
-  return Array.from({ length: count }, () => {
+  const tiles: string[] = [];
+  const copies: Record<string, number> = {};
+  while (tiles.length < count) {
     let at = next(rng) * TOTAL;
-    for (const [tile, w] of TILES) if ((at -= w) < 0) return tile;
-    return 'e';
-  });
+    const tile = (TILES.find(([, w]) => (at -= w) < 0) ?? TILES[0]!)[0];
+    const n = (copies[tile] ?? 0) + 1;
+    if (n > maxCopies(tile, count)) continue; // enough of those: draw again
+    copies[tile] = n;
+    tiles.push(tile);
+  }
+  return tiles;
 }
 
 export const vowelShare = (tiles: string[]): number => tiles.filter((t) => 'aeiou'.includes(t)).length / tiles.length;
