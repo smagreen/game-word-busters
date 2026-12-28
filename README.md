@@ -1,5 +1,7 @@
 # Word Busters
 
+## ▶ [Play it now: wordbusters.aws-playground.net](https://wordbusters.aws-playground.net)
+
 A word game on a hexagon board for the browser, built for a phone held upright first. Join touching letters to spell as many words as you can in 3 minutes. No server, no account: everything stays on the device.
 
 Design: [docs/specs/2026-12-28-word-busters-design.md](docs/specs/2026-12-28-word-busters-design.md).
